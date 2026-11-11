@@ -129,10 +129,13 @@ process FEATURIZE_IMAGE_SET {
   // plan_image_sets.py emitted for its z-step (Z_STEP_RESOURCES is the
   // single source of truth). Directive closures over input values take
   // precedence over the withLabel: zedprofiler_cpu defaults in
-  // conf/base.config.
-  memory { task_memory }
-  cpus { task_cpus }
-  time { task_time }
+  // conf/base.config. (Those must not set cpus/memory/time: config-file
+  // process settings override body directives, which silently flattened
+  // every task to the fallback size.) The params.feature_* values apply
+  // only if a task arrives without plan resource fields.
+  memory { task_memory ?: params.feature_memory }
+  cpus { task_cpus ?: (params.feature_cpus as int) }
+  time { task_time ?: params.feature_time }
 
   input:
   tuple val(image_set_slug), val(task_memory), val(task_cpus), val(task_time)

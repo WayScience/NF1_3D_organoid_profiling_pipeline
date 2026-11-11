@@ -119,7 +119,7 @@ the workflow runs:
 
 That script only lists a (patient, well_fov, mask_group) triple once every
 channel TIFF and every compartment mask is present, so its row count
-against the expected 63 image sets (see README.md "The experiment, in
+against the expected 56 image sets (see README.md "The experiment, in
 one table") is the real completeness check.
 USAGE
 }

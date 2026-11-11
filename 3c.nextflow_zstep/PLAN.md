@@ -5,7 +5,7 @@
 Adapt `3b.nextflow_production`'s validated Nextflow/Slurm fan-out engine
 (proven on the full 13-patient, ~4,136-image-set production batch) to the
 z-step technical-analysis experiment: **8 patient groups x ~2 mask groups
-x 3-6 FOVs = 63 image sets**, staged from bandicoot to a new, isolated
+x 2-6 FOVs = 56 image sets**, staged from bandicoot to a new, isolated
 PetaLibrary root. This answers two experimental questions the
 production run doesn't: how do extracted features change as the z-step
 grows (0.1 -> 1 um), and does the mask source (native vs 0.1 um-derived)
@@ -47,11 +47,11 @@ script handles all of this; see its header comment and
 `staging/README.md` for the full evidence trail.
 
 **Patient groups for this batch** (`staging/patients.txt`):
-NF0037_T1-Z-{0.1,0.2,0.5,1} (FOVs F4-1, F4-2, F4-3) and
+NF0037_T1-Z-{0.1,0.2,0.5,1} (FOVs F4-2, F4-3) and
 NF0055_T1-Z-{0.1,0.2,0.5,1} (FOVs E4-1-0, E4-3-0, E4-5-0, G5-1-0,
 G5-2-0, G5-5-0) -- the groups from the technical-analysis README's
-z-step table, with F4-1 included after confirming all complete FOVs
-should run (~63 image sets vs the ~61 estimate).
+z-step table, with NF0037 F4-1 excluded (blank images; skipped at ingestion),
+giving 56 image sets.
 
 **bandicoot is not reachable from Alpine** (verified Nov 2026: no
 `~/mnt` on login nodes, compute nodes, or persistence1). Staging runs on
@@ -96,7 +96,7 @@ Alpine without any one touching another's files.
   `Metadata_Experiment_ZStep` on every row, with
   `Metadata_Segmentation_MaskGroup`/`..._MaskGroupLabel` beside it.
 - **Per-z-step Slurm sizing** (`Z_STEP_RESOURCES` in
-  `plan_image_sets.py`): 48 GB/2 cpu/12h at 1 um up to 224 GB/8 cpu/24h
+  `plan_image_sets.py`): 16 GB/2 cpu/12h at 1 um up to 128 GB/8 cpu/24h
   at 0.1 um, flowing through the plan channel into FEATURIZE's dynamic
   directives. This replaces production's flat 32 GB request, which was
   sized for ~63-slice stacks; the 0.1 um stacks carry ~8.4x those
@@ -104,7 +104,7 @@ Alpine without any one touching another's files.
   (step 4 below) before the full batch.
 - **Renamed namespace**: `nf1-3d-zstep-workflow-db` root, `NF1_ZSTEP_*`
   env vars, `bin/nf1-nextflow-zstep`, `schema_version: 0.1.0-zstep`,
-  `queueSize = 24` (63 tasks, unequal memory, backfill-friendly).
+  `queueSize = 24` (56 tasks, unequal memory, backfill-friendly).
 - **Staging on the lab Mac** (see Data source) -- production's
   Alpine-side staging assumption no longer holds.
 
@@ -112,7 +112,7 @@ Alpine without any one touching another's files.
 
 1. **Stage data** (Mac: `staging/stage_from_bandicoot.sh`) for all 8
    patient groups. Verify on Alpine with `make build-image-sets-index`
-   -- expect **63 rows**.
+   -- expect **56 rows**.
 2. **One-time Alpine setup**: repo checkout under
    `/pl/active/koala/nf1-3d-zstep-workflow-db/`, `uv sync --project
 environments`, JDK 21 + Nextflow launcher under the new `tools/`
@@ -125,7 +125,7 @@ environments`, JDK 21 + Nextflow launcher under the new `tools/`
    biggest sizing class. Adjust `Z_STEP_RESOURCES` from the measured
    numbers before the full batch -- the table's whole purpose is to be
    corrected by exactly this step.
-5. **Full batch run** (`make submit`), all 63 image sets.
+5. **Full batch run** (`make submit`), all 56 image sets.
 6. **Validate**: warehouse `validation_status: pass`; spot-check row
    counts per (patient, z-step, mask_group); confirm both mask groups of
    each non-0.1 um FOV are present and distinguishable via
@@ -137,16 +137,16 @@ environments`, JDK 21 + Nextflow launcher under the new `tools/`
 
 ## Open risks
 
-- The 0.1 um sizing (224 GB / 24h) has never been exercised; step 4
+- The 0.1 um sizing (128 GB / 24h) has never been exercised; step 4
   closes this gap for memory, but a 527-slice Granularity pass could
   still push walltime past 24h on slow nodes. If it does, split
   granularity off per-channel (the pilot once benchmarked a granularity
   fan-out) rather than raising acpu's MaxTime, which cannot exceed 24h.
 - `perJobMemLimit = true` (Slurm's `MaxMemPerCPU=3840` accounting) means
-  the 224 GB request requires its 8 cpus to legally cover it
+  the 128 GB request requires its 8 cpus to legally cover it
   (8 x 3840 MB = 30.7 GB per-cpu ceiling is NOT how `--mem` works, but
   Slurm validates `--mem` against the _node's_ real memory under
-  perJobMemLimit, so 224 GB on a 245 GB node is legal; still, re-check
+  perJobMemLimit, so 128 GB on a 245 GB node is legal; still, re-check
   `scontrol show partition acpu` before submit in case the limits
   changed since Nov 2026).
 - Bandicoot's directory naming doesn't exactly match the technical-
@@ -168,21 +168,21 @@ environments`, JDK 21 + Nextflow launcher under the new `tools/`
   `staging/README.md` "Why not sshfs". If staging ever needs to write
   through a local mount again for some reason, re-add the device-ID
   guard that used to live in `stage_from_bandicoot.sh`.
-- Cluster contention: 63 tasks at mixed sizes is small, but the two
+- Cluster contention: 56 tasks at mixed sizes is small, but the two
   0.1 um FOVs' worth of 224 GB tasks (12 total) can each wait a long
   time for a node with that much free memory. Not a correctness risk;
   just don't judge the run by its stragglers.
 
 ## Success criteria
 
-- Staging verified: index builds with exactly 63 rows.
+- Staging verified: index builds with exactly 56 rows.
 - Single-set test passes for both a 1 um and a 0.1 um image set, with
   measured MaxRSS/Elapsed recorded in this PLAN.md before the full run.
 - Full batch completes, exit `0`, `validation_status: pass` on every
   table; each non-0.1 um FOV present under BOTH mask groups; 0.1 um
   FOVs under native only.
 - DuckDB views queryable with z-step/mask-group filters returning the
-  expected FOV counts (3 FOVs x 2 mask groups per non-0.1 um NF0037
+  expected FOV counts (2 FOVs x 2 mask groups per non-0.1 um NF0037
   z-step, etc.).
 - Results copied back to bandicoot.
 

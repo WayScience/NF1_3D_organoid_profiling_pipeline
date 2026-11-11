@@ -97,12 +97,12 @@ the pilot or production folders is touched by this workflow.
 0.1/0.2/0.5/1 um each). Expected image sets once staged:
 
 ```text
-NF0037: 3 FOVs (F4-1, F4-2, F4-3)
+NF0037: 2 FOVs (F4-2, F4-3; F4-1 is blank, skipped at ingestion)
   x (0.1um: 1 mask group; 0.2/0.5/1um: 2 mask groups each)
-  = 3 x (1 + 2 + 2 + 2) = 21
+  = 2 x (1 + 2 + 2 + 2) = 14
 NF0055: 6 FOVs (E4-1-0, E4-3-0, E4-5-0, G5-1-0, G5-2-0, G5-5-0)
   = 6 x 7 = 42
-total: 63 image sets
+total: 56 image sets
 ```
 
 The 0.1 um groups have only one real mask set (native -- "segmented from
@@ -153,7 +153,7 @@ python3 scripts/build_image_sets_index.py \
 ```
 
 That script only lists a `(patient, well_fov, mask_group)` triple once
-every channel TIFF and every compartment mask is present, so **63 rows =
+every channel TIFF and every compartment mask is present, so **56 rows (+ header) =
 fully staged**. A shortfall usually means a well/FOV is missing one
 channel or mask on bandicoot, not a transfer bug -- check the specific
 well/FOV under `data/{patient}/` on both sides before re-running the

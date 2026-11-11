@@ -3,8 +3,7 @@
 # automatically at stage time (the staging script copies everything under
 # each group's zstack_images/ + segmentation mask dirs).
 #
-# NF0037 well/FOVs: F4-1, F4-2, F4-3 (F4-1 included -- user confirmed all
-# complete well/FOVs should run, not just the README table's F4-2/F4-3).
+# NF0037 well/FOVs: F4-2, F4-3 (F4-1 is blank, so it was skipped at ingestion).
 # NF0055 well/FOVs: E4-1-0, E4-3-0, E4-5-0, G5-1-0, G5-2-0, G5-5-0 per
 # the technical-analysis README table.
 # The 0.1 um groups carry only segmentation_masks/ (no

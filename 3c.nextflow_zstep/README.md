@@ -24,7 +24,7 @@ Each row is one image set = one (patient, well_fov, mask_group) triple =
 one FEATURIZE_IMAGE_SET Slurm task:
 
 ```text
-NF0037_T1-Z-{0.1,0.2,0.5,1}   FOVs F4-1, F4-2, F4-3
+NF0037_T1-Z-{0.1,0.2,0.5,1}   FOVs F4-2, F4-3 (F4-1 is blank; skipped at ingestion)
 NF0055_T1-Z-{0.1,0.2,0.5,1}   FOVs E4-1-0, E4-3-0, E4-5-0, G5-1-0, G5-2-0, G5-5-0
 mask_group native      segmentation 1: segmented on this z-step's own z-stack
 mask_group from_0_1um  segmentation 2: segmented on the 0.1 um z-stack, then
@@ -32,9 +32,9 @@ mask_group from_0_1um  segmentation 2: segmented on the 0.1 um z-stack, then
                       for the 0.1 um groups -- they ARE the 0.1 um z-stack)
 ```
 
-Counts: NF0037 3 FOVs x (1 + 2 + 2 + 2) = 21, NF0055 6 FOVs x 7 = 42,
-**63 image sets total** (~61 was the estimate; F4-1 was included after
-confirming all complete FOVs should run).
+Counts: NF0037 2 FOVs x (1 + 2 + 2 + 2) = 14, NF0055 6 FOVs x 7 = 42,
+**56 image sets total** (F4-1 was originally counted, giving 63, but
+it is blank and was skipped at ingestion).
 
 Downstream analysis reads `Metadata_Experiment_ZStep` (0.1/0.2/0.5/1.0)
 and `Metadata_Segmentation_MaskGroup` (`native`/`from_0_1um`) off every
@@ -67,17 +67,17 @@ each image set's Slurm sizing on its plan line
 
 ```text
 z-step   memory   cpus   time
-0.1 um   224 GB     8    24h
-0.2 um   128 GB     8    24h
-0.5 um    64 GB     4    18h
-1.0 um    48 GB     2    12h
+0.1 um   128 GB     8    24h
+0.2 um    64 GB     8    24h
+0.5 um    32 GB     4    18h
+1.0 um    16 GB     2    12h
 ```
 
-These are starting points anchored on the production run's observed
-14.5 GB peak RSS for a 63-slice set (roughly linear voxel scaling), not
-validated numbers -- after the first tasks complete, check
+The 1 um row is anchored on a real run (NF0037_T1-Z-1/F4-2: 7.5 GB peak
+RSS, 58 min on 2 cpus); the other rows extrapolate it by voxel count
+(roughly linear scaling) and are not yet validated -- after the first tasks complete, check
 `sacct -j <job> --format=JobID,MaxRSS,Elapsed` and tighten the table
-before rerunning anything. 24h is acpu's `MaxTime` ceiling; 224 GB fits
+before rerunning anything. 24h is acpu's `MaxTime` ceiling; 128 GB fits
 the 245 GB 64-cpu nodes.
 
 ## Architecture
@@ -118,12 +118,12 @@ make check
 UV_CACHE_DIR=/pl/active/koala/nf1-3d-zstep-workflow-db/tools/uv-cache \
   uv sync --project environments
 make build-image-sets-index SOURCE_ROOT=/pl/active/koala/nf1-3d-zstep-workflow-db
-# expect "Wrote 63 image sets" -- fewer means incomplete staging
+# expect "Wrote 56 image sets" -- fewer means incomplete staging
 make submit-dry-run RUN_ID=nf1-zstep-run-1 ACCOUNT=amc-general
 ```
 
-Before the full batch, run one small task end-to-end (a 1 um set, ~48 GB,
-minutes not hours) to validate the whole chain against real staged data:
+Before the full batch, run one small task end-to-end (a 1 um set, ~16 GB,
+about an hour) to validate the whole chain against real staged data:
 
 ```bash
 make run IMAGE_SETS_INDEX= MANIFEST=manifest/generated_manifest.yaml \
@@ -167,7 +167,7 @@ folder's own `bin/nf1-nextflow-zstep`.
 - **Per-z-step task sizing** via the plan channel (see above), replacing
   production's flat 32 GB/2 cpu/2h defaults. Fallbacks remain in
   `conf/base.config` for `--manifest` runs.
-- **`executor.queueSize = 24`** (vs production's 180): 63 tasks, very
+- **`executor.queueSize = 24`** (vs production's 180): 56 tasks, very
   unequal memory requests, no MaxJobs pressure -- a modest queue keeps
   Slurm's backfill effective instead of stacking many big tasks.
 - **Staging runs on the lab Mac**, not Alpine: bandicoot is not
@@ -185,7 +185,7 @@ folder's own `bin/nf1-nextflow-zstep`.
 
 ## Before the first full run
 
-- The 0.1 um tasks (224 GB request) have never run -- the sizing table is
+- The 0.1 um tasks (128 GB request) have never run -- the sizing table is
   an estimate. Run one 1 um and one 0.1 um image set first, check `sacct`
   MaxRSS/Elapsed, and adjust `Z_STEP_RESOURCES` before the full batch.
 - Check a completed task's

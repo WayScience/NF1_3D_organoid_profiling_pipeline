@@ -42,21 +42,21 @@ COMPARTMENTS = ("Nuclei", "Cell", "Cytoplasm", "Organoid")
 # image set peaked at ~14.5 GB RSS and ~10 min - 5 h wall with 2 cpus +
 # 32 GB requested; zedprofiler holds 4 uint16 channels + 4 masks plus
 # per-object float copies, so RSS scales ~linearly with voxel count):
-#   z=1.0   ~53 slices  -> production-like:          48 GB,  2 cpus, 12h
-#   z=0.5  ~106 slices  -> 2x voxels:                64 GB,  4 cpus, 18h
-#   z=0.2  ~264 slices  -> 5x voxels:                128 GB,  8 cpus, 24h
-#   z=0.1  ~527 slices  -> 10x voxels:              224 GB,  8 cpus, 24h
+#   z=1.0   ~53 slices  -> measured 7.5 GB peak, 58 min (2 cpus): 16 GB,  2 cpus, 12h
+#   z=0.5  ~106 slices  -> 2x voxels:                32 GB,  4 cpus, 18h
+#   z=0.2  ~264 slices  -> 5x voxels:                64 GB,  8 cpus, 24h
+#   z=0.1  ~527 slices  -> 10x voxels:              128 GB,  8 cpus, 24h
 # Walltime is capped at acpu's 24h MaxTime. Memory ceilings are
 # deliberately generous against node sizes (245 GB on the 64-cpu nodes):
-# a single 0.1 um task at 224 GB still fits, and smaller tasks flow past
+# a single 0.1 um task at 128 GB still fits, and smaller tasks flow past
 # it through the queue while a big task waits for a node. All of this is
 # a starting point to be validated against the first real tasks' sacct
 # numbers -- see README.md "Resource sizing".
 Z_STEP_RESOURCES = {
-    0.1: {"memory": "224 GB", "cpus": 8, "time": "24h"},
-    0.2: {"memory": "128 GB", "cpus": 8, "time": "24h"},
-    0.5: {"memory": "64 GB", "cpus": 4, "time": "18h"},
-    1.0: {"memory": "48 GB", "cpus": 2, "time": "12h"},
+    0.1: {"memory": "128 GB", "cpus": 8, "time": "24h"},
+    0.2: {"memory": "64 GB", "cpus": 8, "time": "24h"},
+    0.5: {"memory": "32 GB", "cpus": 4, "time": "18h"},
+    1.0: {"memory": "16 GB", "cpus": 2, "time": "12h"},
 }
 
 

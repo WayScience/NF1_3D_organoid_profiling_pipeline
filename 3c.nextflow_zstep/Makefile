@@ -37,6 +37,16 @@ ifneq ($(strip $(MASK_GROUP)),)
 MANIFEST_ARGS += --mask-group "$(MASK_GROUP)"
 endif
 
+# PATIENT / WELL_FOV / MASK_GROUP narrow the image-sets index the run reads,
+# so `make run PATIENT=... WELL_FOV=... MASK_GROUP=...` runs exactly the
+# matching rows (any subset of the three may be given).
+FILTERED_INDEX := manifest/filtered_image_sets_index.csv
+ifneq ($(strip $(PATIENT)$(WELL_FOV)$(MASK_GROUP)),)
+INDEX_SOURCE := $(IMAGE_SETS_INDEX)
+IMAGE_SETS_INDEX := $(FILTERED_INDEX)
+FILTER_DEP := filter-index
+endif
+
 RUN_ARGS :=
 ifneq ($(strip $(RUN_ID)),)
 RUN_ARGS += --run-id "$(RUN_ID)"
@@ -61,7 +71,13 @@ RUN_ARGS += --feature-cpus "$(FEATURE_CPUS)"
 RUN_ARGS += --feature-memory "$(FEATURE_MEMORY)"
 RUN_ARGS += --feature-time "$(FEATURE_TIME)"
 
-.PHONY: help check doctor preflight clear-output clear-output-dry-run build-manifest validate-manifest build-image-sets-index run submit submit-dry-run smoke clean
+.PHONY: filter-index help check doctor preflight clear-output clear-output-dry-run build-manifest validate-manifest build-image-sets-index run submit submit-dry-run smoke clean
+
+filter-index:
+	@awk -F, -v p="$(PATIENT)" -v w="$(WELL_FOV)" -v m="$(MASK_GROUP)" \
+	  'NR==1 || ((p==""||$$1==p) && (w==""||$$2==w) && (m==""||$$3==m))' "$(INDEX_SOURCE)" > "$(FILTERED_INDEX)"
+	@n=$$(($$(wc -l < "$(FILTERED_INDEX)") - 1)); echo "filter-index: $$n image set(s) selected -> $(FILTERED_INDEX)"; \
+	  [ "$$n" -gt 0 ] || { echo "no index rows match PATIENT/WELL_FOV/MASK_GROUP" >&2; exit 1; }
 
 help:
 	@bash bin/nf1-nextflow-zstep --help
@@ -90,14 +106,14 @@ validate-manifest:
 build-image-sets-index:
 	@python3 scripts/build_image_sets_index.py --source-root "$(SOURCE_ROOT)" --output "$(INDEX_OUTPUT)"
 
-run:
+run: $(FILTER_DEP)
 	@NF1_ZSTEP_ACCOUNT="$(ACCOUNT)" NF1_ZSTEP_PARTITION="$(PARTITION)" NF1_ZSTEP_QOS="$(QOS)" \
 	  bash bin/nf1-nextflow-zstep run --profile "$(PROFILE)" $(RUN_ARGS) --account "$(ACCOUNT)" --partition "$(PARTITION)" --qos "$(QOS)"
 
-submit:
+submit: $(FILTER_DEP)
 	@bash bin/nf1-nextflow-zstep submit $(RUN_ARGS) --coordinator-time "$(COORDINATOR_TIME)" --account "$(ACCOUNT)" --partition "$(PARTITION)" --qos "$(QOS)" $(if $(SUBMIT_HOST),--submit-host "$(SUBMIT_HOST)")
 
-submit-dry-run:
+submit-dry-run: $(FILTER_DEP)
 	@bash bin/nf1-nextflow-zstep submit $(RUN_ARGS) --coordinator-time "$(COORDINATOR_TIME)" --account "$(ACCOUNT)" --partition "$(PARTITION)" --qos "$(QOS)" $(if $(SUBMIT_HOST),--submit-host "$(SUBMIT_HOST)") --dry-run
 
 smoke:
