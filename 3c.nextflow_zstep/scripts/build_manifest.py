@@ -148,7 +148,13 @@ def z_step_for_patient(patient: str) -> float:
 
 
 def find_one(patterns: list[str], directory: Path) -> Path | None:
-    entries = [path for path in directory.iterdir() if path.is_file()]
+    # Skip dotfiles: macOS AppleDouble stubs (._F4-2_405.tif) match the *token*.tif
+    # globs, sort ahead of the real file, and are not TIFFs.
+    entries = [
+        path
+        for path in directory.iterdir()
+        if path.is_file() and not path.name.startswith(".")
+    ]
     candidates: list[Path] = []
     for pattern in patterns:
         candidates.extend(

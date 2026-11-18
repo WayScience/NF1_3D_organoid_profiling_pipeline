@@ -96,7 +96,7 @@ Alpine without any one touching another's files.
   `Metadata_Experiment_ZStep` on every row, with
   `Metadata_Segmentation_MaskGroup`/`..._MaskGroupLabel` beside it.
 - **Per-z-step Slurm sizing** (`Z_STEP_RESOURCES` in
-  `plan_image_sets.py`): 16 GB/2 cpu/12h at 1 um up to 128 GB/8 cpu/24h
+  `plan_image_sets.py`): 16 GB/2 cpu/12h at 1 um up to 96 GB/8 cpu/12h
   at 0.1 um, flowing through the plan channel into FEATURIZE's dynamic
   directives. This replaces production's flat 32 GB request, which was
   sized for ~63-slice stacks; the 0.1 um stacks carry ~8.4x those
@@ -125,7 +125,14 @@ environments`, JDK 21 + Nextflow launcher under the new `tools/`
    biggest sizing class. Adjust `Z_STEP_RESOURCES` from the measured
    numbers before the full batch -- the table's whole purpose is to be
    corrected by exactly this step.
-5. **Full batch run** (`make submit`), all 56 image sets.
+   Both native F4-2 tests passed on Alpine. The 1 um set used 7.5 GB
+   peak RSS and took 58 min. The 0.1 um set (Slurm job 35780289) used
+   69.4 GiB peak RSS and took 4 h 35 min. It requested 96 GB and 8 CPUs
+   and Slurm allocated 26 CPUs. The batch keeps 96 GB and requests 12 h
+   for this class.
+5. **Full batch run**. Seed a new output directory with the two validated
+   sets and use the full 56-row index so Nextflow schedules the remaining
+   54 sets and builds one warehouse containing all 56.
 6. **Validate**: warehouse `validation_status: pass`; spot-check row
    counts per (patient, z-step, mask_group); confirm both mask groups of
    each non-0.1 um FOV are present and distinguishable via
@@ -137,16 +144,15 @@ environments`, JDK 21 + Nextflow launcher under the new `tools/`
 
 ## Open risks
 
-- The 0.1 um sizing (128 GB / 24h) has never been exercised; step 4
-  closes this gap for memory, but a 527-slice Granularity pass could
-  still push walltime past 24h on slow nodes. If it does, split
-  granularity off per-channel (the pilot once benchmarked a granularity
-  fan-out) rather than raising acpu's MaxTime, which cannot exceed 24h.
+- The 0.1 um sizing (96 GB / 12h) is based on one FOV. Check peak RSS
+  and elapsed time as other FOVs finish. Cell colocalization accounted
+  for 67 of 113 minutes in the test, so splitting Granularity alone may
+  have limited effect on larger sets.
 - `perJobMemLimit = true` (Slurm's `MaxMemPerCPU=3840` accounting) means
-  the 128 GB request requires its 8 cpus to legally cover it
+  the 96 GB request requires its 8 cpus to legally cover it
   (8 x 3840 MB = 30.7 GB per-cpu ceiling is NOT how `--mem` works, but
   Slurm validates `--mem` against the _node's_ real memory under
-  perJobMemLimit, so 128 GB on a 245 GB node is legal; still, re-check
+  perJobMemLimit, so 96 GB on a 245 GB node is legal; still, re-check
   `scontrol show partition acpu` before submit in case the limits
   changed since Nov 2026).
 - Bandicoot's directory naming doesn't exactly match the technical-
@@ -168,10 +174,8 @@ environments`, JDK 21 + Nextflow launcher under the new `tools/`
   `staging/README.md` "Why not sshfs". If staging ever needs to write
   through a local mount again for some reason, re-add the device-ID
   guard that used to live in `stage_from_bandicoot.sh`.
-- Cluster contention: 56 tasks at mixed sizes is small, but the two
-  0.1 um FOVs' worth of 224 GB tasks (12 total) can each wait a long
-  time for a node with that much free memory. Not a correctness risk;
-  just don't judge the run by its stragglers.
+- Cluster contention: the eight 0.1 um sets can wait longer in the queue
+  because of their larger memory requests. Job 35780289 waited 19 h 40 min.
 
 ## Success criteria
 

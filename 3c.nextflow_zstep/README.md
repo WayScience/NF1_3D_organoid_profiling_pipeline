@@ -67,18 +67,17 @@ each image set's Slurm sizing on its plan line
 
 ```text
 z-step   memory   cpus   time
-0.1 um   128 GB     8    24h
+0.1 um    96 GB     8    12h
 0.2 um    64 GB     8    24h
 0.5 um    32 GB     4    18h
 1.0 um    16 GB     2    12h
 ```
 
-The 1 um row is anchored on a real run (NF0037_T1-Z-1/F4-2: 7.5 GB peak
-RSS, 58 min on 2 cpus); the other rows extrapolate it by voxel count
-(roughly linear scaling) and are not yet validated -- after the first tasks complete, check
-`sacct -j <job> --format=JobID,MaxRSS,Elapsed` and tighten the table
-before rerunning anything. 24h is acpu's `MaxTime` ceiling; 128 GB fits
-the 245 GB 64-cpu nodes.
+The 1 um row is based on NF0037_T1-Z-1/F4-2 (7.5 GB peak RSS, 58 min).
+The 0.1 um row is based on NF0037_T1-Z-0.1/F4-2 (Alpine job 35780289,
+69.4 GiB peak RSS, 4 h 35 min). Slurm allocated 26 CPUs for that job
+from the 8 CPU and 96 GB request. The 0.2 and 0.5 um rows are still
+estimates. Check batch jobs with `sacct -j <job> --format=JobID,MaxRSS,Elapsed`.
 
 ## Architecture
 
@@ -185,12 +184,11 @@ folder's own `bin/nf1-nextflow-zstep`.
 
 ## Before the first full run
 
-- The 0.1 um tasks (128 GB request) have never run -- the sizing table is
-  an estimate. Run one 1 um and one 0.1 um image set first, check `sacct`
-  MaxRSS/Elapsed, and adjust `Z_STEP_RESOURCES` before the full batch.
+- Run and validate one 1 um and one 0.1 um image set. Use their Slurm
+  measurements to size the batch. Both wiring runs have passed.
 - Check a completed task's
   `<outdir>/metadata/profiles/<table>/<image_id>.run_record.json` for
-  per-family timings -- Granularity dominates on deep stacks and is where
-  the 24h walltime estimate is most likely to be wrong.
+  per-family timings. In the 0.1 um test, Granularity dominated Nuclei,
+  while Colocalization took 67 of 113 minutes for Cell.
 - Re-query live Alpine state (`sinfo`, `sshare -u $USER -A amc-general
 -l`) immediately before submitting.
