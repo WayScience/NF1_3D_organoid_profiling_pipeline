@@ -173,6 +173,31 @@ nodes, bringing its total across all four jobs to 3 h 33 min 9 s.
 
 The final results, timings, and validation report are on Bandicoot at
 `NF1_organoid_data/data/zstep_zedprofiler_results/nf1-zstep-run-1/`.
+
+```text
+nf1-zstep-run-1/
+├── nf1-zstep-run-1-timings.csv   # Slurm runtimes for all 56 sets
+├── image_sets_index.csv        # Patient, field of view, mask group, and z-step
+├── warehouse/
+│   ├── warehouse.duckdb        # Query entry point
+│   ├── images/
+│   │   └── image_assets/       # Parquet metadata for images and masks
+│   └── profiles/              # One Parquet file per image set per compartment
+│       ├── nuclei_profiles/
+│       ├── cell_profiles/
+│       ├── cytoplasm_profiles/
+│       └── organoid_profiles/
+├── metadata/
+│   ├── validation.json         # Warehouse validation and skipped sets
+│   ├── run_record.json         # Run provenance and table counts
+│   ├── images/                 # Image asset validation files
+│   └── profiles/               # Per-set validation and feature timings
+├── trace.tsv                   # Nextflow task history
+├── slurm.tsv                   # Slurm accounting for the initial batch
+└── organoid-retry/
+    └── slurm-36688903.log       # Recovery job log and final validation
+```
+
 Open `warehouse.duckdb` from that run's `warehouse/` directory so the
 views resolve the adjacent Parquet files. The full run logs remain on
 Alpine under `results/nf1-zstep-run-1/` in the z-step PetaLibrary root.
