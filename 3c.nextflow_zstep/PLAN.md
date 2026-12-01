@@ -144,17 +144,38 @@ environments`, JDK 21 + Nextflow launcher under the new `tools/`
 
 ## Alpine batch result
 
-`nf1-zstep-run-1` finished its initial batch on Nov 18, 2026, with 55 of
-56 sets complete, including the two reused wiring sets. The native 0.1 um
-set `NF0055_T1-Z-0.1/G5-1-0` hit the 96 GB limit on three attempts. Its
-Nuclei, Cell, and Cytoplasm profiles had already passed validation.
+`nf1-zstep-run-1` finished its initial batch on Nov 18, 2026, in 2 h 39 min.
+Nextflow submitted 54 sets on Alpine and reused two validated wiring sets.
+The resulting warehouse had 55 complete sets. The native 0.1 um set
+`NF0055_T1-Z-0.1/G5-1-0` hit the 96 GB limit on three attempts, although
+its Nuclei, Cell, and Cytoplasm profiles passed validation.
 
 On Dec 1, Slurm job `36688903` recovered the missing profile using
 `--compartment Organoid`. It requested 160 GB,
 peaked at 107 GiB, and finished in 2 h 24 min. The profile passed
-validation with 49 rows. The rebuilt DuckDB warehouse on PetaLibrary
-validated all **56 sets with zero skipped**. The retry log and updated
-validation report are under `results/nf1-zstep-run-1`.
+validation with 49 rows. The rebuilt DuckDB warehouse validated all
+**56 sets with zero skipped**.
+
+[Per-image-set timings](benchmarks/nf1-zstep-run-1-timings.csv) list the
+patient group, field of view, mask group, and successful Slurm job for
+each set. Slurm `Elapsed` measures time from job start to exit and
+excludes queue wait. The table summarizes full image-set jobs, including
+both wiring runs. The CSV lists the Organoid recovery separately. The
+three earlier attempts for that set spent 1 h 8 min 45 s on compute
+nodes, bringing its total across all four jobs to 3 h 33 min 9 s.
+
+| Z-step (µm) | Full sets | Shortest | Median | Longest |
+| --- | ---: | ---: | ---: | ---: |
+| 0.1 | 7 | 0:45:55 | 0:49:01 | 4:34:37 |
+| 0.2 | 16 | 0:20:17 | 0:42:19 | 2:36:16 |
+| 0.5 | 16 | 0:08:47 | 0:41:00 | 1:28:57 |
+| 1.0 | 16 | 0:08:50 | 0:16:28 | 1:08:04 |
+
+The final results, timings, and validation report are on Bandicoot at
+`NF1_organoid_data/data/zstep_zedprofiler_results/nf1-zstep-run-1/`.
+Open `warehouse.duckdb` from that run's `warehouse/` directory so the
+views resolve the adjacent Parquet files. The full run logs remain on
+Alpine under `results/nf1-zstep-run-1/` in the z-step PetaLibrary root.
 
 ## Open risks
 
