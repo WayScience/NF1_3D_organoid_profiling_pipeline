@@ -142,12 +142,28 @@ environments`, JDK 21 + Nextflow launcher under the new `tools/`
 7. **Copy results back to bandicoot** (Mac: see `staging/README.md`) so
    the z-step profiles live with the source data.
 
+## Alpine batch result
+
+`nf1-zstep-run-1` finished its initial batch on Nov 18, 2026, with 55 of
+56 sets complete, including the two reused wiring sets. The native 0.1 um
+set `NF0055_T1-Z-0.1/G5-1-0` hit the 96 GB limit on three attempts. Its
+Nuclei, Cell, and Cytoplasm profiles had already passed validation.
+
+On Dec 1, Slurm job `36688903` recovered the missing profile using
+`--compartment Organoid`. It requested 160 GB,
+peaked at 107 GiB, and finished in 2 h 24 min. The profile passed
+validation with 49 rows. The rebuilt DuckDB warehouse on PetaLibrary
+validated all **56 sets with zero skipped**. The retry log and updated
+validation report are under `results/nf1-zstep-run-1`.
+
 ## Open risks
 
-- The 0.1 um sizing (96 GB / 12h) is based on one FOV. Check peak RSS
-  and elapsed time as other FOVs finish. Cell colocalization accounted
-  for 67 of 113 minutes in the test, so splitting Granularity alone may
-  have limited effect on larger sets.
+- The 0.1 um request (96 GB / 12h) covered seven of the eight sets,
+  counting the wiring test. The successful retry's peak RSS applies
+  only to Organoid. The memory needed to complete all four compartments
+  in one job remains unknown for this FOV. Cell colocalization
+  accounted for 67 of 113 minutes in the wiring test, so splitting
+  Granularity alone may have limited effect on larger sets.
 - `perJobMemLimit = true` (Slurm's `MaxMemPerCPU=3840` accounting) means
   the 96 GB request requires its 8 cpus to legally cover it
   (8 x 3840 MB = 30.7 GB per-cpu ceiling is NOT how `--mem` works, but
