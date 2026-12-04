@@ -39,12 +39,21 @@ endif
 
 # PATIENT / WELL_FOV / MASK_GROUP narrow the image-sets index the run reads,
 # so `make run PATIENT=... WELL_FOV=... MASK_GROUP=...` runs exactly the
-# matching rows (any subset of the three may be given).
+# matching rows (any subset of the three may be given). Filtering only
+# applies when an index is the selected source; with IMAGE_SETS_INDEX empty
+# (manifest / --image-sets mode) the selectors are left alone and no index is
+# read. IMAGE_SETS_INDEX stays the user's input: a command-line value cannot
+# be reassigned from inside the Makefile, so the index actually passed to the
+# run is EFFECTIVE_INDEX. The filtered file is shared scratch; bin/
+# nf1-nextflow-zstep copies it into each run's own directory at submit time.
 FILTERED_INDEX := manifest/filtered_image_sets_index.csv
-ifneq ($(strip $(PATIENT)$(WELL_FOV)$(MASK_GROUP)),)
 INDEX_SOURCE := $(IMAGE_SETS_INDEX)
-IMAGE_SETS_INDEX := $(FILTERED_INDEX)
+EFFECTIVE_INDEX := $(IMAGE_SETS_INDEX)
+ifneq ($(strip $(IMAGE_SETS_INDEX)),)
+ifneq ($(strip $(PATIENT)$(WELL_FOV)$(MASK_GROUP)),)
+EFFECTIVE_INDEX := $(FILTERED_INDEX)
 FILTER_DEP := filter-index
+endif
 endif
 
 RUN_ARGS :=
@@ -54,8 +63,8 @@ endif
 ifneq ($(strip $(UV_PROJECT_ENVIRONMENT)),)
 RUN_ARGS += --uv-project-environment "$(UV_PROJECT_ENVIRONMENT)"
 endif
-ifneq ($(strip $(IMAGE_SETS_INDEX)),)
-RUN_ARGS += --image-sets-index "$(IMAGE_SETS_INDEX)" --source-root "$(SOURCE_ROOT)"
+ifneq ($(strip $(EFFECTIVE_INDEX)),)
+RUN_ARGS += --image-sets-index "$(EFFECTIVE_INDEX)" --source-root "$(SOURCE_ROOT)"
 else ifneq ($(strip $(IMAGE_SETS)),)
 RUN_ARGS += --image-sets "$(IMAGE_SETS)"
 else

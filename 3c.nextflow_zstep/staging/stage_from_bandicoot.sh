@@ -176,7 +176,11 @@ if [[ "${#patients[@]}" -eq 0 ]]; then
   exit 1
 fi
 
-rsync_args=(-a --partial -e "ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3" --exclude=".DS_Store" --exclude="._*")
+# --partial-dir (which implies --partial) keeps an interrupted file's retry
+# data in a hidden directory instead of at its final name: the index builder
+# treats a TIFF's presence as "staged", so a half-copied file must not sit
+# where it would be found. Finished files still land at their normal paths.
+rsync_args=(-a --partial-dir=.rsync-partial -e "ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3" --exclude=".DS_Store" --exclude="._*")
 if [[ "$DRY_RUN" -eq 1 ]]; then
   rsync_args+=(-n)
 fi
@@ -208,9 +212,10 @@ stage_one() {
     return
   fi
 
-  if [[ "$DRY_RUN" -eq 0 ]]; then
-    ssh -o ConnectTimeout=15 "$ALPINE_HOST" "mkdir -p '$DEST_ROOT/$patient/$dest_subdir'"
-  fi
+  # Also on a dry run: rsync only creates the last path component of the
+  # destination, so on a fresh destination the preview fails without its
+  # parent. Creating empty directories copies nothing.
+  ssh -o ConnectTimeout=15 "$ALPINE_HOST" "mkdir -p '$DEST_ROOT/$patient/$dest_subdir'"
   echo "=== $patient/$dest_subdir: $src -> $dst ===" | tee "$log"
   if rsync "${rsync_args[@]}" "$src" "$dst" 2>&1 | tee -a "$log"; then
     echo "done: $patient/$dest_subdir" | tee -a "$log"

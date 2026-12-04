@@ -243,6 +243,25 @@ def complete_image_sets(
     return complete
 
 
+def image_set_identity(
+    patient: str, well_fov: str, mask_group: str
+) -> dict[str, object]:
+    """Image ID and compartments for one (patient, well_fov, mask_group)
+    triple, derived from its name alone -- no source TIFFs are read, so
+    callers that only aggregate landed output (BUILD_WAREHOUSE) still work
+    when a source file is gone. build_manifest() uses the same values."""
+    if mask_group not in MASK_GROUPS:
+        raise SystemExit(
+            f"Unknown mask group {mask_group!r}; expected one of {MASK_GROUPS}"
+        )
+    well, field = parse_well_fov(well_fov)
+    return {
+        "Metadata_Imaging_ImageID": image_id(patient, patient, well, field, mask_group),
+        "compartment": "Nuclei",
+        "compartments": list(COMPARTMENTS),
+    }
+
+
 def build_manifest(
     source_root: Path, patient: str, well_fov: str | None, mask_group: str
 ) -> dict[str, object]:
@@ -259,6 +278,7 @@ def build_manifest(
     well, field = parse_well_fov(selected_well_fov)
     patient_id = patient.split("_", maxsplit=1)[0]
     z_step = z_step_for_patient(patient)
+    identity = image_set_identity(patient, selected_well_fov, mask_group)
 
     return {
         "schema_version": "0.1.0-zstep",
@@ -268,12 +288,12 @@ def build_manifest(
         "Metadata_Experiment_PlateID": patient,
         "Metadata_Experiment_WellID": well,
         "Metadata_Imaging_FieldID": field,
-        "Metadata_Imaging_ImageID": image_id(patient, patient, well, field, mask_group),
+        "Metadata_Imaging_ImageID": identity["Metadata_Imaging_ImageID"],
         "Metadata_Experiment_ZStep": z_step,
         "Metadata_Segmentation_MaskGroup": mask_group,
         "Metadata_Segmentation_MaskGroupLabel": MASK_GROUP_LABELS[mask_group],
-        "compartment": "Nuclei",
-        "compartments": list(COMPARTMENTS),
+        "compartment": identity["compartment"],
+        "compartments": identity["compartments"],
         "z_spacing": z_step,
         "xy_spacing": 0.1,
         "mask_path": str(mask_paths["Nuclei"]),

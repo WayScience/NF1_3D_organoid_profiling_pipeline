@@ -42,17 +42,19 @@ COMPARTMENTS = ("Nuclei", "Cell", "Cytoplasm", "Organoid")
 # image set peaked at ~14.5 GB RSS and ~10 min - 5 h wall with 2 cpus +
 # 32 GB requested; zedprofiler holds 4 uint16 channels + 4 masks plus
 # per-object float copies, so RSS scales ~linearly with voxel count):
-#   z=1.0   ~53 slices  -> measured 7.5 GB peak, 58 min (2 cpus): 16 GB,  2 cpus, 12h
-#   z=0.5  ~106 slices  -> 2x voxels:                32 GB,  4 cpus, 18h
-#   z=0.2  ~264 slices  -> 5x voxels:                64 GB,  8 cpus, 24h
+#   z=1.0   ~53 slices  -> measured 7.5 GB peak, 58 min (2 cpus): 16 GB,  2 cpus, 4h
+#   z=0.5  ~106 slices  -> 2x voxels:                32 GB,  4 cpus, 6h
+#   z=0.2  ~264 slices  -> 5x voxels:                64 GB,  8 cpus, 8h
 #   z=0.1  ~527 slices  -> measured 69.4 GiB peak, 4h 35m: 96 GB, 8 cpus, 12h
 # The 0.1 um request leaves headroom for variation between FOVs. The 0.2
-# and 0.5 um rows are estimates to check against the first batch results.
+# and 0.5 um memory/cpu rows are estimates. Time limits grow with size and
+# are at least 2.5x the longest successful run of each z-step in
+# benchmarks/nf1-zstep-run-1-timings.csv.
 Z_STEP_RESOURCES = {
     0.1: {"memory": "96 GB", "cpus": 8, "time": "12h"},
-    0.2: {"memory": "64 GB", "cpus": 8, "time": "24h"},
-    0.5: {"memory": "32 GB", "cpus": 4, "time": "18h"},
-    1.0: {"memory": "16 GB", "cpus": 2, "time": "12h"},
+    0.2: {"memory": "64 GB", "cpus": 8, "time": "8h"},
+    0.5: {"memory": "32 GB", "cpus": 4, "time": "6h"},
+    1.0: {"memory": "16 GB", "cpus": 2, "time": "4h"},
 }
 
 

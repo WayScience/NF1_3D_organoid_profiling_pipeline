@@ -68,7 +68,12 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
         children: list[str] = []
         mapping: dict[str, Any] = {}
         i += 1
-        while i < len(lines) and (lines[i].startswith("  ") or not lines[i].strip()):
+        # A block sequence may sit at the parent's own indent ("- Nuclei"
+        # directly under "compartments:", as yaml.safe_dump writes it) or be
+        # indented under it.
+        while i < len(lines) and (
+            lines[i].startswith(("  ", "- ")) or not lines[i].strip()
+        ):
             child = lines[i].strip()
             i += 1
             if not child or child.startswith("#"):

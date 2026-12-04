@@ -46,16 +46,17 @@ under native masks) are one filter away.
 
 Image-set sizes differ by a factor of 10 across this batch (the user's
 own framing, and the real numbers agree -- NF0037 F4-2 measured via
-tifffile on koala):
+tifffile on koala). The 1 um set is the baseline:
 
 ```text
-z-step   slices per stack   voxels vs production (63-slice) baseline
-0.1 um   527                 ~8.4x
-0.2 um   264                 ~4.2x
-0.5 um   106                 ~1.7x
-1.0 um    53                 ~0.84x
+z-step   slices per stack   voxels vs 1 um
+0.1 um   527                 ~10x
+0.2 um   264                 ~5x
+0.5 um   106                 ~2x
+1.0 um    53                  1x
 ```
 
+For scale, production's sets have 63 slices, about 1.2x a 1 um set here.
 Production's flat `feature_memory = 32 GB` per task would strangle the
 0.1 um sets and waste the 1.0 um ones. Instead, `PLAN_IMAGE_SETS` emits
 each image set's Slurm sizing on its plan line
@@ -68,16 +69,28 @@ each image set's Slurm sizing on its plan line
 ```text
 z-step   memory   cpus   time
 0.1 um    96 GB     8    12h
-0.2 um    64 GB     8    24h
-0.5 um    32 GB     4    18h
-1.0 um    16 GB     2    12h
+0.2 um    64 GB     8     8h
+0.5 um    32 GB     4     6h
+1.0 um    16 GB     2     4h
 ```
+
+The time limit grows with image-set size. Each limit is at least 2.5x the
+longest successful run of that z-step in `run-1`
+(`benchmarks/nf1-zstep-run-1-timings.csv`): about 4.6 h at 0.1 um, 2.6 h
+at 0.2 um, 1.5 h at 0.5 um and 1.1 h at 1 um. A shorter limit also lets
+Slurm backfill the small jobs sooner.
 
 The 1 um row is based on NF0037_T1-Z-1/F4-2 (7.5 GB peak RSS, 58 min).
 The 0.1 um row is based on NF0037_T1-Z-0.1/F4-2 (Alpine job 35780289,
-69.4 GiB peak RSS, 4 h 35 min). Slurm allocated 26 CPUs for that job
-from the 8 CPU and 96 GB request. The 0.2 and 0.5 um rows are still
-estimates. Check batch jobs with `sacct -j <job> --format=JobID,MaxRSS,Elapsed`.
+69.4 GiB peak RSS, 4 h 35 min). The 0.2 and 0.5 um memory and cpu rows are
+still estimates. Check batch jobs with
+`sacct -j <job> --format=JobID,MaxRSS,Elapsed`.
+
+The CPUs Slurm allocates can be higher than the CPUs requested. On Alpine
+each core comes with 3.75 GB of RAM, so Slurm gives the job enough cores
+to cover the memory request, and whichever of the CPU or memory request
+needs more cores wins. The 0.1 um job above asked for 8 CPUs and 96 GB and
+was allocated 26 CPUs (96 GB / 3.75 GB = 25.6, rounded up).
 
 ## Architecture
 
@@ -125,13 +138,15 @@ Before the full batch, run one small task end-to-end (a 1 um set, ~16 GB,
 about an hour) to validate the whole chain against real staged data:
 
 ```bash
-make run IMAGE_SETS_INDEX= MANIFEST=manifest/generated_manifest.yaml \
+make run PROFILE=curc_alpine ACCOUNT=amc-general \
   PATIENT=NF0037_T1-Z-1 WELL_FOV=F4-2 MASK_GROUP=native
 ```
 
-Note a `--manifest`/`make run` path bypasses the plan's resource fields
-(flat fallback sizing from `conf/base.config`), so use it for wiring
-checks on small sets, not for the 0.1 um monsters. Then the full batch:
+`PATIENT`/`WELL_FOV`/`MASK_GROUP` select matching rows from the index built
+above, so this runs through the same plan and per-z-step sizing as the full
+batch. A `--manifest` run (`IMAGE_SETS_INDEX=` with `MANIFEST=<path>`)
+reads no index, ignores those selectors, and bypasses the plan's resource
+fields (flat fallback sizing from `conf/base.config`). Then the full batch:
 
 ```bash
 make submit RUN_ID=nf1-zstep-run-1 ACCOUNT=amc-general

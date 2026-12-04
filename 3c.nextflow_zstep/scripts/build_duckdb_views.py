@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from collections.abc import Sequence
 from pathlib import Path
 
 import duckdb
@@ -90,17 +91,34 @@ PER_COMPARTMENT_COLUMNS = (
 )
 
 
-def discover_tables(warehouse_dir: Path) -> list[tuple[str, str, Path]]:
+def table_parquet_files(table_dir: Path, image_ids: Sequence[str] | None) -> list[Path]:
+    """Parquet files of one dataset directory, sorted. With image_ids, only
+    <image_id>.parquet for those image sets (that exist)."""
+    if image_ids is None:
+        return sorted(table_dir.glob("*.parquet"))
+    return [
+        path
+        for path in (
+            table_dir / f"{image_id}.parquet" for image_id in sorted(image_ids)
+        )
+        if path.is_file()
+    ]
+
+
+def discover_tables(
+    warehouse_dir: Path, image_ids: Sequence[str] | None = None
+) -> list[tuple[str, str, Path]]:
     """Return (namespace, table, directory-relative-to-warehouse_dir) for
-    each non-empty parquet dataset directory found directly under
-    warehouse_dir/profiles and warehouse_dir/images."""
+    each parquet dataset directory found directly under
+    warehouse_dir/profiles and warehouse_dir/images that has at least one
+    file (restricted to image_ids when given)."""
     tables: list[tuple[str, str, Path]] = []
     for namespace in ("profiles", "images"):
         namespace_dir = warehouse_dir / namespace
         if not namespace_dir.is_dir():
             continue
         for table_dir in sorted(namespace_dir.iterdir()):
-            if table_dir.is_dir() and any(table_dir.glob("*.parquet")):
+            if table_dir.is_dir() and table_parquet_files(table_dir, image_ids):
                 tables.append(
                     (namespace, table_dir.name, table_dir.relative_to(warehouse_dir))
                 )
@@ -208,15 +226,23 @@ def build_joined_views(
 
 
 def build_views(
-    warehouse_dir: Path, db_path: Path
+    warehouse_dir: Path,
+    db_path: Path,
+    image_ids: Sequence[str] | None = None,
 ) -> tuple[list[tuple[str, str, int]], list[str]]:
     """Create/refresh one VIEW per discovered table plus the joined.* views,
     all defined with paths relative to warehouse_dir so the resulting
     .duckdb file stays portable with the directory it points at. Returns
-    ((namespace, table, file_count) per base view, joined view names)."""
+    ((namespace, table, file_count) per base view, joined view names).
+
+    By default each view globs its whole directory, so image sets landing
+    later are picked up on a rerun. With image_ids, every base view (and so
+    every joined view) reads exactly <image_id>.parquet for those image
+    sets and ignores any other file in the directory, e.g. the partial
+    output of an image set that did not finish."""
     warehouse_dir = warehouse_dir.resolve()
     db_path = db_path.resolve()
-    tables = discover_tables(warehouse_dir)
+    tables = discover_tables(warehouse_dir, image_ids)
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
     conn = duckdb.connect(str(db_path))
@@ -231,7 +257,16 @@ def build_views(
             conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{namespace}"')
         created: list[tuple[str, str, int]] = []
         for namespace, table, rel_dir in tables:
-            glob = (rel_dir / "*.parquet").as_posix().replace("'", "''")
+            files = table_parquet_files(warehouse_dir / rel_dir, image_ids)
+            if image_ids is None:
+                source = (rel_dir / "*.parquet").as_posix().replace("'", "''")
+                source = f"'{source}'"
+            else:
+                names = [
+                    path.relative_to(warehouse_dir).as_posix().replace("'", "''")
+                    for path in files
+                ]
+                source = "[" + ", ".join(f"'{name}'" for name in names) + "]"
             # union_by_name: some image sets (a compartment mask with zero
             # detected objects -- observed in production) legitimately land
             # a reduced-column file, since merge_feature_frames() drops
@@ -242,15 +277,9 @@ def build_views(
             # in the same table being misaligned against them.
             conn.execute(
                 f'CREATE OR REPLACE VIEW "{namespace}"."{table}" AS '
-                f"SELECT * FROM read_parquet('{glob}', union_by_name = true)"
+                f"SELECT * FROM read_parquet({source}, union_by_name = true)"
             )
-            created.append(
-                (
-                    namespace,
-                    table,
-                    len(list((warehouse_dir / rel_dir).glob("*.parquet"))),
-                )
-            )
+            created.append((namespace, table, len(files)))
 
         joined = build_joined_views(
             conn, {(namespace, table) for namespace, table, _dir in tables}

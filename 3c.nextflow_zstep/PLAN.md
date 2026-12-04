@@ -96,7 +96,7 @@ Alpine without any one touching another's files.
   `Metadata_Experiment_ZStep` on every row, with
   `Metadata_Segmentation_MaskGroup`/`..._MaskGroupLabel` beside it.
 - **Per-z-step Slurm sizing** (`Z_STEP_RESOURCES` in
-  `plan_image_sets.py`): 16 GB/2 cpu/12h at 1 um up to 96 GB/8 cpu/12h
+  `plan_image_sets.py`): 16 GB/2 cpu/4h at 1 um up to 96 GB/8 cpu/12h
   at 0.1 um, flowing through the plan channel into FEATURIZE's dynamic
   directives. This replaces production's flat 32 GB request, which was
   sized for ~63-slice stacks; the 0.1 um stacks carry ~8.4x those

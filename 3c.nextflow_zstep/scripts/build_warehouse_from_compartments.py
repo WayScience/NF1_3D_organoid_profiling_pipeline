@@ -36,8 +36,7 @@ from typing import Any
 
 import pyarrow.parquet as pq
 from build_duckdb_views import build_views
-from build_manifest import read_image_sets_index, resolve_manifest
-from manifest_io import require_manifest_paths
+from build_manifest import image_set_identity, read_image_sets_index, resolve_manifest
 from run_zedprofiler_image_set import (
     COMPARTMENTS,
     compartment_slug,
@@ -86,19 +85,14 @@ def main() -> int:
             args.image_sets_index
         ):
             label = f"{patient}/{well_fov}/{mask_group}"
-            manifest = resolve_manifest(
-                None, patient, well_fov, args.source_root, mask_group
-            )
-            path_errors = require_manifest_paths(manifest)
-            if path_errors:
-                raise SystemExit(f"{label}: " + "\n".join(path_errors))
-            manifests.append((label, manifest))
+            # Identity only, from the index row's own names: aggregation must
+            # not need the source TIFFs, which FEATURIZE_IMAGE_SET already
+            # validated (and which may be gone for an image set whose task
+            # failed and was skipped). is_landed() below decides what counts.
+            manifests.append((label, image_set_identity(patient, well_fov, mask_group)))
     else:
         for manifest_path in args.manifests:
             manifest = resolve_manifest(manifest_path, None, None, None, None)
-            path_errors = require_manifest_paths(manifest)
-            if path_errors:
-                raise SystemExit(f"{manifest_path}: " + "\n".join(path_errors))
             manifests.append((str(manifest_path), manifest))
 
     all_image_ids = [
@@ -291,7 +285,10 @@ def main() -> int:
     # self-contained unit.
     warehouse_dir = args.outdir / "warehouse"
     db_path = warehouse_dir / "warehouse.duckdb"
-    build_views(warehouse_dir, db_path)
+    # Only the complete image sets: a skipped one may still have left partial
+    # files behind (the runner writes assets and each compartment's parquet
+    # as it goes), and a directory glob would pull those into every view.
+    build_views(warehouse_dir, db_path, image_ids=image_ids)
 
     run_record: dict[str, Any] = {
         "run_id": args.run_id,

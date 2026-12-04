@@ -139,6 +139,18 @@ trim() {
   printf '%s' "$s"
 }
 
+# Prints the absolute form of an existing file or directory path without
+# resolving symlinks. Generated coordinator scripts `cd` elsewhere, so any
+# relative path stored for them would stop pointing at the same file.
+absolute_path() {
+  local p="$1"
+  if [[ -d "$p" ]]; then
+    (cd "$p" && pwd)
+  else
+    printf '%s/%s\n' "$(cd "$(dirname "$p")" && pwd)" "$(basename "$p")"
+  fi
+}
+
 # Resolves --manifest, --image-sets, or --image-sets-index (+ --source-root)
 # to absolute paths, validating existence and (for --image-sets)
 # duplicate-slug collisions. Sets exactly one of RESOLVED_MANIFEST /
@@ -175,7 +187,12 @@ resolve_image_set_source() {
     if [[ ! -f "$image_sets_index" ]]; then
       image_sets_index="$ROOT_DIR/$image_sets_index"
     fi
-    RESOLVED_IMAGE_SETS_INDEX="$image_sets_index"
+    RESOLVED_IMAGE_SETS_INDEX="$(absolute_path "$image_sets_index")"
+    # Not validated as a directory here (it may only exist on the cluster),
+    # so only canonicalize it when it resolves locally.
+    if [[ -d "$source_root" ]]; then
+      source_root="$(absolute_path "$source_root")"
+    fi
     RESOLVED_SOURCE_ROOT="$source_root"
     return 0
   fi
@@ -199,6 +216,7 @@ resolve_image_set_source() {
       if [[ ! -f "$p" ]]; then
         p="$ROOT_DIR/$p"
       fi
+      p="$(absolute_path "$p")"
       slug="$(basename "$p")"
       slug="${slug%.*}"
       for existing in ${slugs[@]+"${slugs[@]}"}; do
@@ -229,7 +247,23 @@ resolve_image_set_source() {
   if [[ ! -f "$manifest" ]]; then
     manifest="$ROOT_DIR/$manifest"
   fi
-  RESOLVED_MANIFEST="$manifest"
+  RESOLVED_MANIFEST="$(absolute_path "$manifest")"
+}
+
+# Copies the resolved image-sets index into this run's output directory and
+# repoints RESOLVED_IMAGE_SETS_INDEX at the copy, so a queued run keeps the
+# exact rows it was submitted with even if the shared index (or the Makefile's
+# filtered index) is rewritten by a later invocation. No-op for other source
+# modes and when the index already is the run's own snapshot (the generated
+# coordinator re-enters `run` with the snapshot path).
+snapshot_image_sets_index() {
+  local outdir="$1"
+  local snapshot="$outdir/image_sets_index.csv"
+  [[ -n "$RESOLVED_IMAGE_SETS_INDEX" ]] || return 0
+  if [[ ! "$RESOLVED_IMAGE_SETS_INDEX" -ef "$snapshot" ]]; then
+    cp "$RESOLVED_IMAGE_SETS_INDEX" "$snapshot"
+  fi
+  RESOLVED_IMAGE_SETS_INDEX="$snapshot"
 }
 
 run_capture() {
@@ -369,11 +403,14 @@ preflight() {
     echo "git_commit: $(git -C "$ROOT_DIR/.." rev-parse --short HEAD 2>/dev/null || true)"
   } > "$outdir/summary.txt"
 
-  # Scoped allowlist, not the full environment: this file lands under shared
-  # PetaLibrary results storage, and a bare `env` dump would also capture
-  # unrelated credentials/tokens (e.g. SSH_AUTH_SOCK) present in the caller's shell.
+  # Explicit allowlist of variable names, not prefixes: this file lands under
+  # shared PetaLibrary results storage (group-readable after the warehouse's
+  # chmod sweep), and prefix matches like UV_* / NXF_* would also capture
+  # credentials uv and Nextflow read from the environment (UV_INDEX_*_PASSWORD,
+  # UV_PUBLISH_TOKEN, ...). NF1_ZSTEP_* are this workflow's own non-secret
+  # settings.
   (umask 077; env | sort \
-    | grep -E '^(NF1_ZSTEP_[A-Z_]+|NXF_[A-Z_]+|UV_[A-Z_]+|PATH|JAVA_HOME|TMPDIR|SLURM_[A-Z_]+|USER|HOSTNAME)=' \
+    | grep -E '^(NF1_ZSTEP_[A-Z_]+|NXF_(HOME|VER|WORK|TEMP|JAVA_HOME)|UV_(PROJECT_ENVIRONMENT|CACHE_DIR|LINK_MODE|PYTHON|PYTHON_INSTALL_DIR)|PATH|JAVA_HOME|TMPDIR|SLURM_[A-Z_]+|USER|HOSTNAME)=' \
     > "$outdir/environment.txt")
   run_capture "$outdir/python-version.txt" python3 --version
   run_capture "$outdir/nextflow-version.txt" "$(nextflow_cmd)" -version
@@ -484,20 +521,13 @@ run_nextflow() {
   local source_root="${14:-}"
   local outdir="$results_root/$id"
   local nextflow
-  local manifest_or_image_sets_args
+  local -a manifest_or_image_sets_args
 
   validate_name "run-id" "$id"
   validate_name "profile" "$profile"
   validate_positive_int "feature-cpus" "$feature_cpus" 48
 
   resolve_image_set_source "$manifest" "$image_sets" "$image_sets_index" "$source_root"
-  if [[ -n "$RESOLVED_IMAGE_SETS_INDEX" ]]; then
-    manifest_or_image_sets_args="--image_sets_index $RESOLVED_IMAGE_SETS_INDEX --source_root $RESOLVED_SOURCE_ROOT"
-  elif [[ -n "$RESOLVED_IMAGE_SETS" ]]; then
-    manifest_or_image_sets_args="--image_sets $RESOLVED_IMAGE_SETS"
-  else
-    manifest_or_image_sets_args="--manifest $RESOLVED_MANIFEST"
-  fi
 
   nextflow="$(nextflow_cmd)"
   if [[ ! -x "$nextflow" ]] && ! have "$nextflow"; then
@@ -506,6 +536,16 @@ run_nextflow() {
   fi
 
   mkdir -p "$outdir"
+  snapshot_image_sets_index "$outdir"
+  # An array, not a string: a path containing spaces must reach Nextflow as
+  # one argument.
+  if [[ -n "$RESOLVED_IMAGE_SETS_INDEX" ]]; then
+    manifest_or_image_sets_args=(--image_sets_index "$RESOLVED_IMAGE_SETS_INDEX" --source_root "$RESOLVED_SOURCE_ROOT")
+  elif [[ -n "$RESOLVED_IMAGE_SETS" ]]; then
+    manifest_or_image_sets_args=(--image_sets "$RESOLVED_IMAGE_SETS")
+  else
+    manifest_or_image_sets_args=(--manifest "$RESOLVED_MANIFEST")
+  fi
   if [[ "$profile" == "curc_alpine" ]]; then
     # conf/curc_alpine.config points every task's TMPDIR/UV_CACHE_DIR at these
     # paths; nothing else creates them, and Python's tempfile (and most TIFF
@@ -518,7 +558,7 @@ run_nextflow() {
   preflight "$id" "$account" "$partition" "$qos" "$results_root"
 
   {
-    echo "nextflow run workflows/featurize_image_set.nf -profile $profile --run_id $id --outdir $outdir $manifest_or_image_sets_args --uv_project_environment ${uv_project_environment:-<task-local>}"
+    echo "nextflow run workflows/featurize_image_set.nf -profile $profile --run_id $id --outdir $outdir ${manifest_or_image_sets_args[*]} --uv_project_environment ${uv_project_environment:-<task-local>}"
   } > "$outdir/run-command.txt"
 
   if [[ -n "$uv_project_environment" ]] && have uv; then
@@ -534,7 +574,7 @@ run_nextflow() {
       --run_id "$id" \
       --outdir "$outdir" \
       --workflow_root "$ROOT_DIR" \
-      $manifest_or_image_sets_args \
+      "${manifest_or_image_sets_args[@]}" \
       --feature_cpus "$feature_cpus" \
       --feature_memory "$feature_memory" \
       --feature_time "$feature_time" \
@@ -586,13 +626,6 @@ submit_slurm() {
   validate_positive_int "feature-cpus" "$feature_cpus" 48
 
   resolve_image_set_source "$manifest" "$image_sets" "$image_sets_index" "$source_root"
-  if [[ -n "$RESOLVED_IMAGE_SETS_INDEX" ]]; then
-    manifest_or_image_sets_args="--image-sets-index \"$RESOLVED_IMAGE_SETS_INDEX\" --source-root \"$RESOLVED_SOURCE_ROOT\""
-  elif [[ -n "$RESOLVED_IMAGE_SETS" ]]; then
-    manifest_or_image_sets_args="--image-sets \"$RESOLVED_IMAGE_SETS\""
-  else
-    manifest_or_image_sets_args="--manifest \"$RESOLVED_MANIFEST\""
-  fi
 
   if [[ "$dry_run" != "true" && -z "$submit_host" ]] && ! have sbatch; then
     echo "sbatch is required for submit" >&2
@@ -615,6 +648,16 @@ submit_slurm() {
     uv_project_environment="$tools_root/zedprofiler-uv-env"
   fi
   mkdir -p "$outdir"
+  # The coordinator may sit in the Slurm queue while another submission
+  # rewrites the shared index, so it gets its own copy of the rows.
+  snapshot_image_sets_index "$outdir"
+  if [[ -n "$RESOLVED_IMAGE_SETS_INDEX" ]]; then
+    manifest_or_image_sets_args="--image-sets-index \"$RESOLVED_IMAGE_SETS_INDEX\" --source-root \"$RESOLVED_SOURCE_ROOT\""
+  elif [[ -n "$RESOLVED_IMAGE_SETS" ]]; then
+    manifest_or_image_sets_args="--image-sets \"$RESOLVED_IMAGE_SETS\""
+  else
+    manifest_or_image_sets_args="--manifest \"$RESOLVED_MANIFEST\""
+  fi
   preflight "$id" "$account" "$partition" "$qos" "$results_root"
   cat > "$script" <<EOF
 #!/usr/bin/env bash
