@@ -253,6 +253,20 @@ def build_views(
         # to run from inside warehouse_dir -- restored below regardless of
         # outcome.
         os.chdir(warehouse_dir)
+        # Reconcile with this call's selection: an existing database may hold
+        # views from an earlier build (other image sets, or compartments that
+        # no longer qualify), which CREATE OR REPLACE below would never touch.
+        # Drop every view in the schemas this script manages first, so the
+        # catalog ends up describing exactly what is built here. All in one
+        # transaction, so a failure keeps the previous catalog.
+        conn.execute("BEGIN")
+        stale = conn.execute(
+            "SELECT schema_name, view_name FROM duckdb_views() "
+            "WHERE NOT internal AND schema_name IN ('joined', 'profiles', 'images') "
+            "ORDER BY schema_name = 'joined' DESC"
+        ).fetchall()
+        for schema_name, view_name in stale:
+            conn.execute(f'DROP VIEW IF EXISTS "{schema_name}"."{view_name}"')
         for namespace in {namespace for namespace, _table, _dir in tables}:
             conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{namespace}"')
         created: list[tuple[str, str, int]] = []
@@ -284,6 +298,13 @@ def build_views(
         joined = build_joined_views(
             conn, {(namespace, table) for namespace, table, _dir in tables}
         )
+        conn.execute("COMMIT")
+    except BaseException:
+        try:
+            conn.execute("ROLLBACK")
+        except duckdb.Error:
+            pass  # no transaction was open
+        raise
     finally:
         os.chdir(previous_cwd)
         conn.close()

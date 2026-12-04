@@ -215,7 +215,13 @@ stage_one() {
   # Also on a dry run: rsync only creates the last path component of the
   # destination, so on a fresh destination the preview fails without its
   # parent. Creating empty directories copies nothing.
-  ssh -o ConnectTimeout=15 "$ALPINE_HOST" "mkdir -p '$DEST_ROOT/$patient/$dest_subdir'"
+  # Guarded: under `set -e` a bare failure here would end the whole script
+  # before this directory's FAILED line and the remaining patients.
+  if ! ssh -o ConnectTimeout=15 "$ALPINE_HOST" "mkdir -p '$DEST_ROOT/$patient/$dest_subdir'"; then
+    echo "FAILED: could not create $ALPINE_HOST:$DEST_ROOT/$patient/$dest_subdir" | tee -a "$log" >&2
+    overall_status=1
+    return
+  fi
   echo "=== $patient/$dest_subdir: $src -> $dst ===" | tee "$log"
   if rsync "${rsync_args[@]}" "$src" "$dst" 2>&1 | tee -a "$log"; then
     echo "done: $patient/$dest_subdir" | tee -a "$log"

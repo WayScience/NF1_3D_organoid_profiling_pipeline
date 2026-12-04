@@ -263,7 +263,7 @@ snapshot_image_sets_index() {
   if [[ ! "$RESOLVED_IMAGE_SETS_INDEX" -ef "$snapshot" ]]; then
     cp "$RESOLVED_IMAGE_SETS_INDEX" "$snapshot"
   fi
-  RESOLVED_IMAGE_SETS_INDEX="$snapshot"
+  RESOLVED_IMAGE_SETS_INDEX="$(absolute_path "$snapshot")"
 }
 
 run_capture() {
@@ -519,11 +519,17 @@ run_nextflow() {
   local image_sets="${12:-}"
   local image_sets_index="${13:-}"
   local source_root="${14:-}"
-  local outdir="$results_root/$id"
+  local outdir
   local nextflow
   local -a manifest_or_image_sets_args
 
   validate_name "run-id" "$id"
+  # Absolute from here on: paths derived from results_root are handed to
+  # Nextflow and (for submit) written into the coordinator script, which runs
+  # from a different directory.
+  mkdir -p "$results_root"
+  results_root="$(absolute_path "$results_root")"
+  outdir="$results_root/$id"
   validate_name "profile" "$profile"
   validate_positive_int "feature-cpus" "$feature_cpus" 48
 
@@ -611,14 +617,20 @@ submit_slurm() {
   local image_sets_index="${14:-}"
   local source_root="${15:-}"
   local coordinator_time="${16:-1-00:00:00}"
-  local outdir="$results_root/$id"
-  local script="$outdir/coordinator.sbatch"
+  local outdir
+  local script
   local tools_root
   local account_directive=""
   local qos_directive=""
   local manifest_or_image_sets_args
 
   validate_name "run-id" "$id"
+  # Absolute from here on: the coordinator script runs from a different
+  # directory, so every path written into it must not depend on the caller's.
+  mkdir -p "$results_root"
+  results_root="$(absolute_path "$results_root")"
+  outdir="$results_root/$id"
+  script="$outdir/coordinator.sbatch"
   validate_name "account" "$account"
   validate_name "partition" "$partition"
   validate_name "qos" "$qos"
