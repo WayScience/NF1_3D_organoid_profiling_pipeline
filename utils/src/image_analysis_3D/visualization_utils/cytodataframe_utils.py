@@ -186,8 +186,8 @@ def make_voxel_view(
             / "data"
             / f"{cdf_params.patient}"
             / "zstack_images"
-            / f"{cdf_params.well_fov}"
-            / f"{cdf_params.well_fov}_{cdf_params.channel_code}.tif"
+            / f"{well_fov}"
+            / f"{well_fov}_{cdf_params.channel_code}.tif"
         )
         for well_fov in well_fovs
     ]

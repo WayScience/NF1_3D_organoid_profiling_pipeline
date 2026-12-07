@@ -1,0 +1,480 @@
+#!/usr/bin/env python
+# coding: utf-8
+
+# # 7e. QC summary across patients
+#
+# ## Purpose
+# 1. Show how many single cells pass 7b QC, by **patient**, by **treatment**, and by **patient + treatment**.
+# 2. Run a UMAP on the **full feature set** (all features, standardized; **no PCA**) of every patient pooled,
+#    coloured by patient and by QC result.
+# 3. Run a second UMAP on the cells that **pass QC** only, coloured by patient, treatment, tumor type and plate.
+#
+# A cell **fails QC** when any `Metadata_cqc_*` flag from 7b is set (this includes `Metadata_cqc_nan_detected`).
+# The debris filter from 7c is not included: its metrics exist for NF0014_T1 only.
+#
+# The features are the 7b profiles before normalization, so differences between patients in the UMAP include batch effects.
+#
+# ## Inputs
+# - `data/{patient}/image_based_profiles/4.qc_profiles/sc_flagged_outliers.parquet` for every patient
+#
+# ## Outputs
+# - `4.processing_image_based_profiles/figures/qc_summary/*.png`
+# - `4.processing_image_based_profiles/data/qc_summary/qc_counts_patient_treatment.csv`
+#
+
+# In[1]:
+
+
+import os
+import pathlib
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import pyarrow.parquet as pq
+import umap
+from image_analysis_3D.file_utils.notebook_init_utils import (
+    bandicoot_check,
+    init_notebook,
+)
+from sklearn.preprocessing import StandardScaler
+
+root_dir, in_notebook = init_notebook()
+
+profile_base_dir = bandicoot_check(
+    pathlib.Path(os.path.expanduser("~/mnt/bandicoot/NF1_organoid_data")).resolve(),
+    root_dir,
+)
+
+
+# In[2]:
+
+
+image_based_profiles_subparent_name = "image_based_profiles"
+# NF0037_T1_CQ1 is NF0037_T1 imaged again on another microscope; it would count the same organoids twice
+EXCLUDE_PATIENTS = ["NF0037_T1_CQ1"]
+RANDOM_STATE = 0
+
+figure_dir = root_dir / "4.processing_image_based_profiles" / "figures" / "qc_summary"
+figure_dir.mkdir(parents=True, exist_ok=True)
+table_dir = root_dir / "4.processing_image_based_profiles" / "data" / "qc_summary"
+table_dir.mkdir(parents=True, exist_ok=True)
+
+profile_paths = {
+    path.parents[2].name: path
+    for path in sorted(
+        (profile_base_dir / "data").glob(
+            f"*/{image_based_profiles_subparent_name}/4.qc_profiles/sc_flagged_outliers.parquet"
+        )
+    )
+    if path.parents[2].name not in EXCLUDE_PATIENTS
+}
+print(f"{len(profile_paths)} patients: {list(profile_paths)}")
+
+
+# ## Load every patient
+# Only the columns that all patients share are kept (NF0016_T1 has extra features).
+
+# In[3]:
+
+
+common_columns = None
+for path in profile_paths.values():
+    names = pq.read_schema(path).names
+    common_columns = (
+        names
+        if common_columns is None
+        else [c for c in common_columns if c in set(names)]
+    )
+common_columns = [c for c in common_columns if not c.startswith("__")]
+
+sc_df = pd.concat(
+    [
+        pq.read_table(path, columns=common_columns)
+        .to_pandas()
+        .assign(Metadata_patient=patient)
+        for patient, path in profile_paths.items()
+    ],
+    ignore_index=True,
+)
+qc_flag_columns = [c for c in sc_df.columns if c.startswith("Metadata_cqc_")]
+sc_df[qc_flag_columns] = sc_df[qc_flag_columns].fillna(False).astype(bool)
+sc_df["Metadata_qc_passed"] = ~sc_df[qc_flag_columns].any(axis=1)
+sc_df["Metadata_Experiment_Treatment"] = sc_df["Metadata_Experiment_Treatment"].fillna(
+    "unknown"
+)
+print(sc_df.shape)
+print(f"QC flags: {qc_flag_columns}")
+sc_df[qc_flag_columns + ["Metadata_qc_passed"]].sum()
+
+
+# ## Distribution of QC'd cells
+
+# In[4]:
+
+
+def qc_counts(group_columns):
+    counts = (
+        sc_df.groupby(group_columns)["Metadata_qc_passed"]
+        .agg(passed="sum", total="size")
+        .assign(failed=lambda d: d["total"] - d["passed"])
+    )
+    counts["percent_passed"] = 100 * counts["passed"] / counts["total"]
+    return counts
+
+
+def plot_qc_bars(counts, title, save_name):
+    counts = counts.sort_values("passed", ascending=False)
+    labels = [
+        " | ".join(map(str, i)) if isinstance(i, tuple) else str(i)
+        for i in counts.index
+    ]
+    fig, (ax_count, ax_pct) = plt.subplots(
+        2, 1, figsize=(max(8, 0.35 * len(counts)), 7), sharex=True
+    )
+    positions = np.arange(len(counts))
+    ax_count.bar(positions, counts["passed"], color="tab:blue", label="passed")
+    ax_count.bar(
+        positions,
+        counts["failed"],
+        bottom=counts["passed"],
+        color="tab:red",
+        label="failed",
+    )
+    ax_count.set_ylabel("Cells")
+    ax_count.legend()
+    ax_count.set_title(title)
+    ax_pct.bar(positions, counts["percent_passed"], color="tab:blue")
+    ax_pct.set_ylabel("% passed")
+    ax_pct.set_ylim(0, 100)
+    ax_pct.set_xticks(positions)
+    ax_pct.set_xticklabels(labels, rotation=90)
+    fig.tight_layout()
+    fig.savefig(figure_dir / f"{save_name}.png", dpi=150, bbox_inches="tight")
+    return fig
+
+
+# ### By patient
+
+# In[5]:
+
+
+patient_counts = qc_counts(["Metadata_patient"])
+plot_qc_bars(patient_counts, "QC'd cells by patient", "qc_by_patient")
+plt.show()
+patient_counts
+
+
+# ### By treatment (all patients pooled)
+
+# In[6]:
+
+
+treatment_counts = qc_counts(["Metadata_Experiment_Treatment"])
+plot_qc_bars(treatment_counts, "QC'd cells by treatment", "qc_by_treatment")
+plt.show()
+treatment_counts
+
+
+# ### By patient + treatment
+# Left: cells that pass QC. Right: percent of cells that pass QC. An empty cell means that patient has no cells for that treatment.
+
+# In[7]:
+
+
+patient_treatment_counts = qc_counts(
+    ["Metadata_patient", "Metadata_Experiment_Treatment"]
+)
+patient_treatment_counts.to_csv(table_dir / "qc_counts_patient_treatment.csv")
+
+treatment_order = treatment_counts.sort_values("passed", ascending=False).index
+passed_matrix = patient_treatment_counts["passed"].unstack()[treatment_order]
+percent_matrix = patient_treatment_counts["percent_passed"].unstack()[treatment_order]
+
+fig, axes = plt.subplots(
+    1, 2, figsize=(2 * 0.55 * len(treatment_order) + 4, 0.5 * len(passed_matrix) + 2.5)
+)
+for ax, matrix, cmap, label, fmt in [
+    (axes[0], passed_matrix, "viridis", "Cells passed", "{:.0f}"),
+    (axes[1], percent_matrix, "RdYlBu", "% passed", "{:.0f}"),
+]:
+    image = ax.imshow(
+        matrix.to_numpy(dtype=float),
+        cmap=cmap,
+        aspect="auto",
+        vmin=0 if label == "% passed" else None,
+        vmax=100 if label == "% passed" else None,
+    )
+    ax.set_xticks(range(matrix.shape[1]))
+    ax.set_xticklabels(matrix.columns, rotation=90)
+    ax.set_yticks(range(matrix.shape[0]))
+    ax.set_yticklabels(matrix.index)
+    for (row, col), value in np.ndenumerate(matrix.to_numpy(dtype=float)):
+        if not np.isnan(value):
+            rgba = image.cmap(image.norm(value))
+            text_color = (
+                "black"
+                if 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2] > 0.5
+                else "white"
+            )
+            ax.text(
+                col,
+                row,
+                fmt.format(value),
+                ha="center",
+                va="center",
+                fontsize=6,
+                color=text_color,
+            )
+    fig.colorbar(image, ax=ax, label=label, shrink=0.8)
+    ax.set_title(label)
+fig.suptitle("QC'd cells by patient + treatment")
+fig.tight_layout()
+fig.savefig(figure_dir / "qc_by_patient_treatment.png", dpi=150, bbox_inches="tight")
+plt.show()
+
+
+# ## UMAP on the full feature set
+# All numeric non-`Metadata` columns, standardized. No PCA.
+# Features with more than 5% missing values are dropped, other missing values take the median, and constant features are dropped.
+# Every cell is embedded (passed and failed).
+
+# In[8]:
+
+
+feature_columns = [
+    col
+    for col in sc_df.columns
+    if not col.startswith("Metadata") and pd.api.types.is_numeric_dtype(sc_df[col])
+]
+features = sc_df[feature_columns].replace([np.inf, -np.inf], np.nan)
+features = features.loc[:, features.isna().mean() < 0.05]
+features = features.fillna(features.median())
+features = features.loc[:, features.std() > 0]
+print(f"UMAP on {features.shape[0]} cells x {features.shape[1]} features")
+
+embedding = umap.UMAP(random_state=RANDOM_STATE).fit_transform(
+    StandardScaler().fit_transform(features).astype(np.float32)
+)
+sc_df["UMAP1"], sc_df["UMAP2"] = embedding[:, 0], embedding[:, 1]
+
+
+# In[9]:
+
+
+def as_labels(values):
+    """Category labels as plain strings; missing values become "missing" (astype(str) keeps NaN as NaN)."""
+    values = pd.Series(values)
+    return values.astype(object).where(values.notna(), "missing").astype(str)
+
+
+def category_colors(values):
+    categories = sorted(as_labels(values).unique())
+    tab20 = plt.get_cmap("tab20").colors
+    palette = list(tab20[0::2] + tab20[1::2]) + list(plt.get_cmap("tab20b").colors)
+    return dict(zip(categories, palette))
+
+
+def plot_categorical(ax, df, column, x="UMAP1", y="UMAP2", title=None):
+    """One scatter call in shuffled order, so no category is drawn on top of the others."""
+    df = df.sample(frac=1, random_state=RANDOM_STATE)
+    colors = category_colors(df[column])
+    ax.scatter(
+        df[x],
+        df[y],
+        s=2,
+        alpha=0.5,
+        rasterized=True,
+        c=as_labels(df[column]).map(colors).tolist(),
+    )
+    for category, color in colors.items():
+        ax.scatter([], [], s=20, color=color, label=category)
+    ax.legend(
+        fontsize=7,
+        loc="center left",
+        bbox_to_anchor=(1, 0.5),
+        ncol=1 if len(colors) <= 16 else 2,
+    )
+    ax.set_title(title or column.removeprefix("Metadata_"))
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.set_xlabel("UMAP 1")
+    ax.set_ylabel("UMAP 2")
+
+
+patients = sorted(sc_df["Metadata_patient"].unique())
+patient_colors = category_colors(patients)
+shuffled = sc_df.sample(frac=1, random_state=RANDOM_STATE)
+
+fig, axes = plt.subplots(1, 2, figsize=(14, 6.5))
+plot_categorical(axes[0], sc_df, "Metadata_patient", title="Coloured by patient")
+
+# one scatter call in shuffled order, so neither group is drawn on top of the other
+passed = shuffled["Metadata_qc_passed"]
+axes[1].scatter(
+    shuffled["UMAP1"],
+    shuffled["UMAP2"],
+    s=2,
+    alpha=0.5,
+    rasterized=True,
+    c=np.where(passed, "tab:blue", "tab:red"),
+)
+for color, label in [
+    ("tab:blue", f"passed ({int(passed.sum())})"),
+    ("tab:red", f"failed ({int((~passed).sum())})"),
+]:
+    axes[1].scatter([], [], s=20, color=color, label=label)
+axes[1].legend()
+axes[1].set_title("Coloured by QC result")
+for ax in axes:
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.set_xlabel("UMAP 1")
+    ax.set_ylabel("UMAP 2")
+fig.suptitle(
+    f"UMAP of all patients, full feature set ({features.shape[1]} features, no PCA)"
+)
+fig.tight_layout()
+fig.savefig(
+    figure_dir / "umap_full_features_by_patient.png", dpi=150, bbox_inches="tight"
+)
+plt.show()
+
+
+# One panel per patient: that patient's cells in blue (passed QC) or red (failed QC); all other patients in grey.
+
+# In[10]:
+
+
+n_columns = 4
+n_rows = int(np.ceil(len(patients) / n_columns))
+fig, axes = plt.subplots(n_rows, n_columns, figsize=(4 * n_columns, 4 * n_rows))
+for ax, patient in zip(axes.flat, patients):
+    own = sc_df["Metadata_patient"] == patient
+    ax.scatter(
+        sc_df.loc[~own, "UMAP1"],
+        sc_df.loc[~own, "UMAP2"],
+        s=1,
+        color="lightgrey",
+        alpha=0.3,
+        rasterized=True,
+    )
+    # one scatter call in shuffled order, so neither group is drawn on top of the other
+    subset = sc_df.loc[own].sample(frac=1, random_state=RANDOM_STATE)
+    ax.scatter(
+        subset["UMAP1"],
+        subset["UMAP2"],
+        s=2,
+        alpha=0.6,
+        rasterized=True,
+        c=np.where(subset["Metadata_qc_passed"], "tab:blue", "tab:red"),
+    )
+    n_passed = int(subset["Metadata_qc_passed"].sum())
+    ax.set_title(
+        f"{patient}: {n_passed} of {len(subset)} passed ({n_passed / len(subset):.0%})",
+        fontsize=9,
+    )
+for ax in axes.flat:
+    ax.set_xticks([])
+    ax.set_yticks([])
+fig.legend(
+    handles=[
+        plt.Line2D(
+            [], [], marker="o", linestyle="", color="tab:blue", label="passed QC"
+        ),
+        plt.Line2D(
+            [], [], marker="o", linestyle="", color="tab:red", label="failed QC"
+        ),
+        plt.Line2D(
+            [], [], marker="o", linestyle="", color="lightgrey", label="other patients"
+        ),
+    ],
+    loc="upper center",
+    ncol=3,
+    bbox_to_anchor=(0.5, 1.02),
+)
+fig.tight_layout(rect=(0, 0, 1, 0.97))
+fig.savefig(
+    figure_dir / "umap_full_features_per_patient.png", dpi=150, bbox_inches="tight"
+)
+plt.show()
+
+
+# ## UMAP of the cells that pass QC
+# A new UMAP fitted on the passing cells only (same feature processing, no PCA), so the failed cells do not shape the embedding.
+
+# In[11]:
+
+
+passed_df = sc_df.loc[sc_df["Metadata_qc_passed"]].reset_index(drop=True)
+passed_features = passed_df[feature_columns].replace([np.inf, -np.inf], np.nan)
+passed_features = passed_features.loc[:, passed_features.isna().mean() < 0.05]
+passed_features = passed_features.fillna(passed_features.median())
+passed_features = passed_features.loc[:, passed_features.std() > 0]
+print(
+    f"UMAP on {passed_features.shape[0]} passing cells x {passed_features.shape[1]} features"
+)
+
+passed_embedding = umap.UMAP(random_state=RANDOM_STATE).fit_transform(
+    StandardScaler().fit_transform(passed_features).astype(np.float32)
+)
+passed_df["UMAP1"], passed_df["UMAP2"] = passed_embedding[:, 0], passed_embedding[:, 1]
+
+
+# In[12]:
+
+
+color_columns = {
+    "Metadata_patient": "Patient",
+    "Metadata_Experiment_Treatment": "Treatment",
+    "Metadata_Biology_TumorType": "Tumor type",
+    "Metadata_Experiment_PlateID": "Plate",
+}
+fig, axes = plt.subplots(2, 2, figsize=(17, 13))
+for ax, (column, title) in zip(axes.flat, color_columns.items()):
+    plot_categorical(ax, passed_df, column, title=title)
+fig.suptitle(
+    f"UMAP of cells that pass QC ({len(passed_df)} cells, {passed_features.shape[1]} features, no PCA)"
+)
+fig.tight_layout()
+fig.savefig(figure_dir / "umap_passed_cells.png", dpi=150, bbox_inches="tight")
+plt.show()
+
+
+# In[13]:
+
+
+n_columns = 4
+n_rows = int(np.ceil(len(patients) / n_columns))
+fig, axes = plt.subplots(n_rows, n_columns, figsize=(4 * n_columns, 4 * n_rows))
+for ax, patient in zip(axes.flat, patients):
+    own = passed_df["Metadata_patient"] == patient
+    ax.scatter(
+        passed_df.loc[~own, "UMAP1"],
+        passed_df.loc[~own, "UMAP2"],
+        s=1,
+        color="lightgrey",
+        alpha=0.3,
+        rasterized=True,
+    )
+    ax.scatter(
+        passed_df.loc[own, "UMAP1"],
+        passed_df.loc[own, "UMAP2"],
+        s=2,
+        alpha=0.6,
+        color="tab:blue",
+        rasterized=True,
+    )
+    ax.set_title(f"{patient} ({int(own.sum())} passing cells)", fontsize=9)
+for ax in axes.flat:
+    ax.set_xticks([])
+    ax.set_yticks([])
+fig.suptitle(
+    "Cells that pass QC: each panel's patient in blue, all other patients in grey",
+    y=1.01,
+)
+fig.tight_layout()
+fig.savefig(
+    figure_dir / "umap_passed_cells_per_patient.png", dpi=150, bbox_inches="tight"
+)
+plt.show()

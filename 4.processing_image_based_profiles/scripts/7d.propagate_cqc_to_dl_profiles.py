@@ -1,15 +1,17 @@
 #!/usr/bin/env python
 # coding: utf-8
 
-# # 7c. Propagate CQC Flags to Deep-Learning Profiles
+# # 7d. Propagate CQC Flags to Deep-Learning Profiles
 #
 # ## Purpose
 # Propagate cosmicqc (`Metadata_cqc_*`) flags from handcrafted profiles onto the
 # corresponding deep-learning profiles, which have no native QC step.
 #
-# This is **step 7c of Stage 4 (image-based profiling)**. It runs once per patient
+# This is **step 7d of Stage 4 (image-based profiling)**. It runs once per patient
 # and must follow `7b.single_cell_qc.ipynb` (which produces the CQC-flagged
-# handcrafted profiles used as the source here).
+# handcrafted profiles used as the source here) and `7c.desbris_filter.ipynb`.
+# 7c is exploration only and does not change `sc_flagged_outliers.parquet`, so the
+# debris flags are not propagated yet.
 #
 # ## Inputs
 #
@@ -28,26 +30,39 @@
 #
 # | File | Notes |
 # |---|---|
-# | `sammed_sc_flagged_outliers.parquet` | Full 1:1 join — all SC CQC flags propagated |
-# | `sammed_organoid_flagged_outliers.parquet` | Partial join — 38 unmatched organoids retain NaN CQC (see Notes) |
-# | `nucleocentric_sammed_flagged_outliers.parquet` | Full 1:1 join — SC CQC flags propagated |
-# | `nucleocentric_morphem_flagged_outliers.parquet` | Full 1:1 join — SC CQC flags propagated |
+# | `sammed_sc_flagged_outliers.parquet` | SC CQC flags propagated |
+# | `sammed_organoid_flagged_outliers.parquet` | organoid CQC flags propagated |
+# | `nucleocentric_sammed_flagged_outliers.parquet` | SC CQC flags propagated |
+# | `nucleocentric_morphem_flagged_outliers.parquet` | SC CQC flags propagated |
+#
+# Rows with no handcrafted counterpart keep NaN CQC flags (NaN is **not** "passed QC").
+# The step fails if more than 10% of a profile's rows are unmatched.
 #
 # ## Join key
 # `(Metadata_Experiment_WellFOV, Metadata_Object_ObjectID)` uniquely identifies
-# each object within a patient. This key is present in all profiles.
+# each object within a patient. This key is present in all profiles, but it is not
+# written the same way in all of them, so it is normalized before the join
+# (the profiles' own columns are not changed):
 #
-# ## Notes on unmatched sammed_organoid rows
-# 38 organoids exist in `sammed_organoid` but not in `organoid`. These organoids
-# were detected and embedded by SAM-Med but were filtered out of the handcrafted
-# organoid profile by CellProfiler QC (likely size or shape thresholds applied
-# during segmentation post-processing in `7a.organoid_qc`). Because they have no
-# corresponding row in the handcrafted profile, no CQC flags can be propagated to
-# them. They are retained in the output with all CQC columns set to NaN — downstream
-# users should be aware that NaN CQC ≠ "passed QC" for these 38 organoids.
+# - **Well-FOV**: handcrafted profiles write `C11_4`, deep-learning profiles write `C11-4`.
+# - **Object ID dtype**: Int64, int64 or float64 depending on the file.
+# - **Rescaled labels**: in some FOVs the deep-learning object IDs are the real label
+#   times 257 (257, 514, 771, ...), because the masks were read as uint8 and rescaled to
+#   uint16. Where every ID in a FOV is a multiple of 257, the IDs are divided by 257.
+#   This is a workaround: the real fix is in the deep-learning feature extraction.
+#
+# After these fixes, about 0-2% of deep-learning rows per patient have no handcrafted
+# row: the two feature pipelines keep slightly different objects.
+#
+# ## Notes on unmatched rows
+# After the key fixes above, 0-2.4% of the deep-learning rows per patient (up to 5% for
+# `sammed_organoid` in NF0014_T1) have no row in the handcrafted profile: the deep-learning
+# and handcrafted pipelines kept slightly different objects. No CQC flags can be propagated
+# to them, so they keep all CQC columns as NaN. Downstream users should be aware that
+# NaN CQC ≠ "passed QC" for these objects.
 #
 # Resolving this mismatch requires upstream investigation:
-# - Identify which CellProfiler QC step removes these 38 organoids
+# - Identify why each pipeline keeps objects the other drops
 # - Determine whether equivalent QC criteria can be applied to SAM-Med outputs
 #   directly (e.g., organoid volume/shape thresholds from the DL embeddings)
 
@@ -70,11 +85,6 @@ profile_base_dir = bandicoot_check(
     pathlib.Path(os.path.expanduser("~/mnt/bandicoot/NF1_organoid_data")).resolve(),
     root_dir,
 )
-# NOTE: previously this line unconditionally overrode bandicoot_check()
-# with root_dir, meaning bandicoot was never actually used even when
-# mounted. Removed so bandicoot_check()'s own bandicoot-first behavior
-# takes effect.
-
 
 # In[2]:
 
@@ -88,17 +98,67 @@ else:
     patient = "NF0014_T2"
     image_based_profiles_subparent_name = "image_based_profiles"
 
-
 # ## Functions
 
 # In[3]:
 
 
-def assert_unique_key(df, name, cols=None):
+# uint8 label images rescaled to uint16 (e.g. skimage img_as_uint) turn label k into k * 257
+UINT8_TO_UINT16_SCALE = 257
+
+
+def normalized_join_key(
+    df: pd.DataFrame, undo_label_rescale: bool = False, verbose: bool = True
+) -> pd.DataFrame:
+    """Join key in one format for every profile.
+
+    - The handcrafted profiles store the well-FOV as ``C11_4`` and the deep-learning
+      profiles as ``C11-4``.
+    - The object ID dtype differs between files (Int64, int64, float64).
+    - ``undo_label_rescale``: in some FOVs the deep-learning profiles carry object IDs
+      that are the real label times 257 (257, 514, 771, ...): the masks were read as
+      uint8 and rescaled to uint16. In a FOV where *every* ID is a multiple of 257,
+      the IDs are divided by 257. Use it on the deep-learning profiles only.
+
+    The profiles' own key columns are not changed.
+    """
+    well_fov = (
+        df["Metadata_Experiment_WellFOV"]
+        .astype("string")
+        .str.replace("-", "_", regex=False)
+    )
+    object_id = pd.to_numeric(df["Metadata_Object_ObjectID"]).astype("Int64")
+    if undo_label_rescale:
+        rescaled_fov = (
+            (object_id % UINT8_TO_UINT16_SCALE == 0)
+            .groupby(well_fov, dropna=False)
+            .transform(lambda s: bool(s.dropna().all()) and s.notna().any())
+            .fillna(False)
+            .astype(bool)
+        )
+        if verbose and rescaled_fov.any():
+            print(
+                f"  undoing the x{UINT8_TO_UINT16_SCALE} label rescale in "
+                f"{well_fov[rescaled_fov].nunique()} FOVs ({int(rescaled_fov.sum())} rows)"
+            )
+        object_id = object_id.where(~rescaled_fov, object_id // UINT8_TO_UINT16_SCALE)
+    return pd.DataFrame(
+        {
+            "Metadata_Experiment_WellFOV": well_fov,
+            "Metadata_Object_ObjectID": object_id,
+        },
+        index=df.index,
+    )
+
+
+def assert_unique_key(df, name, cols=None, undo_label_rescale=False):
     """Raise if JOIN_KEY is not unique in df, reporting the offending keys and
     which columns differ between the duplicated rows. Rows with a null in any
     JOIN_KEY column can't join to anything, so they're excluded from the check."""
     df = df if cols is None else df[cols]
+    df = df.assign(
+        **normalized_join_key(df, undo_label_rescale=undo_label_rescale, verbose=False)
+    )
     df = df.dropna(subset=JOIN_KEY)
     dup_mask = df.duplicated(subset=JOIN_KEY, keep=False)
     if not dup_mask.any():
@@ -124,7 +184,7 @@ def propagate_cqc(
     cqc_cols: list[str],
     source_name: str,
     target_name: str,
-    expect_full_match: bool = True,
+    max_unmatched_fraction: float = 0.10,
 ) -> pd.DataFrame:
     """Join CQC flag columns from source onto target using the composite join key.
 
@@ -140,42 +200,50 @@ def propagate_cqc(
         Human-readable name for error messages.
     target_name : str
         Human-readable name for error messages.
-    expect_full_match : bool
-        If True, assert that every target row has a matching source row.
-        Set to False for sammed_organoid where unmatched rows are expected.
+    max_unmatched_fraction : float
+        Fail when more than this share of target rows has no source row.
+        A few unmatched rows are expected: the deep-learning and handcrafted
+        profiles keep slightly different objects. A large share means the join
+        key is broken (as it was before the well-FOV and label fixes).
+        Unmatched rows are kept with NaN CQC flags (NaN is not "passed QC").
     """
     # Null-key source rows can't be joined (pandas would otherwise match NaN to NaN)
-    source_key_df = source_df[JOIN_KEY + cqc_cols].dropna(subset=JOIN_KEY).copy()
+    source_key_df = source_df[JOIN_KEY + cqc_cols].assign(
+        **normalized_join_key(source_df)
+    )
+    source_key_df = source_key_df.dropna(subset=JOIN_KEY).rename(
+        columns={col: f"_join_{col}" for col in JOIN_KEY}
+    )
+    join_cols = [f"_join_{col}" for col in JOIN_KEY]
 
     # Assert join key is unique (1:1) among non-null keys in both source and target;
     # null-key target rows are kept and end up unmatched (NaN CQC flags)
     assert_unique_key(source_df, source_name, cols=JOIN_KEY + cqc_cols)
-    assert_unique_key(target_df, target_name)
+    assert_unique_key(target_df, target_name, undo_label_rescale=True)
 
-    merged = target_df.merge(
-        source_key_df,
-        on=JOIN_KEY,
-        how="left",
-        validate="m:1",
+    target_keys = normalized_join_key(target_df, undo_label_rescale=True).rename(
+        columns={col: f"_join_{col}" for col in JOIN_KEY}
+    )
+    merged = (
+        pd.concat([target_df, target_keys], axis=1)
+        .merge(source_key_df, on=join_cols, how="left", validate="m:1")
+        .drop(columns=join_cols)
     )
 
     # Check for rows in target with no matching source row
     unmatched = merged[cqc_cols[0]].isna().sum() if cqc_cols else 0
     n_target = len(target_df)
 
-    if expect_full_match:
-        assert unmatched == 0, (
-            f"{target_name}: {unmatched}/{n_target} rows have no matching {source_name} row. "
-            f"Expected a full 1:1 match. Check that both profiles were generated "
-            f"from the same annotated input."
-        )
-        print(f"{target_name}: all {n_target} rows matched. ✓")
-    else:
-        matched = n_target - unmatched
-        print(
-            f"{target_name}: {matched}/{n_target} rows matched to {source_name}. "
-            f"{unmatched} unmatched rows will have NaN CQC flags — see notebook header for details."
-        )
+    unmatched_fraction = unmatched / n_target if n_target else 0.0
+    assert unmatched_fraction <= max_unmatched_fraction, (
+        f"{target_name}: {unmatched}/{n_target} rows ({unmatched_fraction:.1%}) have no matching "
+        f"{source_name} row, above the {max_unmatched_fraction:.0%} limit. The join key is probably "
+        f"broken: compare Metadata_Experiment_WellFOV and Metadata_Object_ObjectID in both files."
+    )
+    print(
+        f"{target_name}: {n_target - unmatched}/{n_target} rows matched to {source_name}; "
+        f"{unmatched} ({unmatched_fraction:.1%}) have no handcrafted counterpart and keep NaN CQC flags."
+    )
 
     assert len(merged) == len(target_df), (
         f"Row count changed after merge: {len(target_df)} → {len(merged)}. "
@@ -220,7 +288,7 @@ _missing_dl_anno = sorted(name for name, p in _dl_anno_paths.items() if not p.ex
 if len(_missing_dl_anno) == len(_dl_anno_paths):
     print(
         f"No deep-learning annotated profiles found under {anno_dir} -- skipping "
-        "7c entirely (this dataset has no deep-learning features to propagate "
+        "7d entirely (this dataset has no deep-learning features to propagate "
         "CQC flags onto)."
     )
     raise SystemExit(0)
@@ -234,7 +302,7 @@ if _missing_dl_anno:
     # FileNotFoundError for whichever one happens first.
     raise FileNotFoundError(
         f"Partial deep-learning annotated profiles under {anno_dir}: "
-        f"missing {_missing_dl_anno}. 7c requires all four to be present "
+        f"missing {_missing_dl_anno}. 7d requires all four to be present "
         "(or none)."
     )
 
@@ -257,7 +325,6 @@ nucleocentric_morphem_output_path = (
     qc_dir / "nucleocentric_morphem_flagged_outliers.parquet"
 ).resolve()
 
-
 # ## Load profiles
 
 # In[5]:
@@ -277,7 +344,6 @@ print(f"SAMMed SC:              {sammed_sc_df.shape}")
 print(f"SAMMed organoid:        {sammed_organoid_df.shape}")
 print(f"Nucleocentric SAMMed:   {nucleocentric_sammed_df.shape}")
 print(f"Nucleocentric morphem:  {nucleocentric_morphem_df.shape}")
-
 
 # ## Extract CQC columns and validate join key
 
@@ -310,7 +376,6 @@ for name, df in [
 
 print("\nJoin key present in all profiles. ✓")
 
-
 # ## Propagate SC CQC flags to DL SC profiles
 
 # In[7]:
@@ -322,7 +387,6 @@ sammed_sc_flagged = propagate_cqc(
     cqc_cols=sc_cqc_cols,
     source_name="sc_cqc",
     target_name="sammed_sc",
-    expect_full_match=True,
 )
 
 nucleocentric_sammed_flagged = propagate_cqc(
@@ -331,7 +395,6 @@ nucleocentric_sammed_flagged = propagate_cqc(
     cqc_cols=sc_cqc_cols,
     source_name="sc_cqc",
     target_name="nucleocentric_sammed",
-    expect_full_match=True,
 )
 
 nucleocentric_morphem_flagged = propagate_cqc(
@@ -340,17 +403,15 @@ nucleocentric_morphem_flagged = propagate_cqc(
     cqc_cols=sc_cqc_cols,
     source_name="sc_cqc",
     target_name="nucleocentric_morphem",
-    expect_full_match=True,
 )
-
 
 # ## Propagate organoid CQC flags to sammed_organoid
 #
-# 38 sammed_organoid rows have no matching handcrafted organoid — these organoids
-# were filtered by CellProfiler QC upstream but are retained in the SAM-Med
-# embeddings. They will have NaN CQC flags in the output.
+# A few sammed_organoid rows (0-4% per patient) have no matching handcrafted organoid:
+# these organoids are not in the handcrafted organoid profile but are kept in the SAM-Med
+# embeddings. They keep NaN CQC flags in the output.
 
-# In[ ]:
+# In[8]:
 
 
 sammed_organoid_flagged = propagate_cqc(
@@ -359,7 +420,6 @@ sammed_organoid_flagged = propagate_cqc(
     cqc_cols=organoid_cqc_cols,
     source_name="organoid_cqc",
     target_name="sammed_organoid",
-    expect_full_match=False,
 )
 
 # Report the unmatched organoids so they can be investigated upstream
@@ -372,10 +432,9 @@ if unmatched_mask.any():
         ].to_string(index=False)
     )
 
-
 # ## Write outputs
 
-# In[ ]:
+# In[9]:
 
 
 sammed_sc_flagged.to_parquet(sammed_sc_output_path, index=False)
