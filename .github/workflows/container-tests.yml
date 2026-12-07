@@ -11,17 +11,17 @@ jobs:
   run-call-test:
     runs-on: ubuntu-latest
     container:
-      image: python:3.11-slim
+      image: python:3.13-slim
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        # Required for container tests (missing from base image).
-        # install each dependency
       - name: Install system dependencies
+        # Source builds need a compiler, and imaging packages need graphics libraries.
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
+            build-essential \
             fontconfig \
             libfreetype6 \
             libegl1 \
@@ -33,6 +33,8 @@ jobs:
         run: pip install --no-cache-dir uv
 
       - name: Run call_test.sh
-      # call the testing script from the utils directory since it relies on relative paths to the test data and other scripts in that directory
+        env:
+          UV_PYTHON: '3.13'
+        # Test data and helper scripts are relative to utils.
         working-directory: utils
         run: bash call_test.sh
