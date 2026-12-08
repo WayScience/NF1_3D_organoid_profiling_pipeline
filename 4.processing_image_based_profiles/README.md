@@ -105,10 +105,10 @@ flowchart TD
     E --> B
     B --> F[5.combining_profiles.ipynb]
     F --> G[6.annotation.ipynb]
-    G --> H[7a.organoid_qc.ipynb]
-    H --> I[7b.single_cell_qc.ipynb]
-    I --> J[7c.propagate_cqc_to_dl_profiles.ipynb]
+    G --> J[7a.single_cell_qc.ipynb]
+    J --> P[7b.qc_summary_all_patients.ipynb]
     J --> K[8.normalization.ipynb]
+    G --> |organoid profiles, no QC| K
     K --> L[9.feature_selection.ipynb]
     L --> M[10.aggregation.ipynb]
     M --> N[11.combine_patients.ipynb]

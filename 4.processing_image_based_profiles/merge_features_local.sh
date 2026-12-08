@@ -56,10 +56,7 @@ for patient in "${patient_array[@]}"; do
     {
         "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/5.combining_profiles.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
         "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/6.annotation.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
-        "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7a.organoid_qc.py  --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
-        "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7b.single_cell_qc.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
-        "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7c.desbris_filter.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
-        "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7d.propagate_cqc_to_dl_profiles.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
+        "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7a.single_cell_qc.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
         "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/8.normalization.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
         "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/9.feature_selection.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
         "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/10.aggregation.py --patient "$patient" --image_based_profiles_subparent_name "image_based_profiles"
@@ -68,7 +65,7 @@ for patient in "${patient_array[@]}"; do
 done
 
 # QC summary across every patient (needs the 4.qc_profiles of all patients)
-"$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7e.qc_summary_all_patients.py
+"$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7b.qc_summary_all_patients.py
 
 # Combine the patients and do a final check and validation
 "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/11.combine_patients.py --image_based_profiles_subparent_name "image_based_profiles"

@@ -401,12 +401,11 @@ flowchart TD
     E -.-> oAnnotate[/"sc_anno.parquet<br/>organoid_anno.parquet"/]:::out
 
     subgraph qc["Quality control"]
-        E --> F["<b>Organoid QC</b><br/>flag NaN rows + size outliers via z-score<br/>cosmicqc.find_outliers"]
-        F -.-> oOrgQC[/"organoid_flagged_outliers.parquet"/]:::out
-        F --> G["<b>Single-cell QC</b><br/>flag NaN · inherit organoid flags · nucleus size outliers<br/>cosmicqc.find_outliers"]
+        E --> G["<b>Single-cell QC</b><br/>flag NaN · nucleus size and mass displacement outliers · debris<br/>cosmicqc.find_outliers"]
         G -.-> oSCQC[/"sc_flagged_outliers.parquet"/]:::out
     end
 
+    E --> |organoid profiles, no QC| H
     G --> H["<b>Normalize</b><br/>MAD-robustize · ref: QC-passing DMSO rows<br/>pycytominer.normalize"]
     H -.-> oNorm[/"sc_norm.parquet<br/>organoid_norm.parquet"/]:::out
 

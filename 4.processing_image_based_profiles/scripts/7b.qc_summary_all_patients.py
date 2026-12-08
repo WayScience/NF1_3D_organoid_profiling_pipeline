@@ -1,25 +1,31 @@
 #!/usr/bin/env python
 # coding: utf-8
 
-# # 7e. QC summary across patients
+# # 7b. QC summary across patients
 #
 # ## Purpose
-# 1. Show how many single cells pass 7b QC, by **patient**, by **treatment**, and by **patient + treatment**.
+# 1. Show how many single cells pass 7a QC, by **patient**, by **treatment**, and by **patient + treatment**,
+#    and which QC filter removes the cells of each patient.
 # 2. Run a UMAP on the **full feature set** (all features, standardized; **no PCA**) of every patient pooled,
 #    coloured by patient and by QC result.
 # 3. Run a second UMAP on the cells that **pass QC** only, coloured by patient, treatment, tumor type and plate.
+# 4. Show image crops of cells that **pass** and **fail** QC, spread across patients and treatments.
 #
-# A cell **fails QC** when any `Metadata_cqc_*` flag from 7b is set (this includes `Metadata_cqc_nan_detected`).
-# The debris filter from 7c is not included: its metrics exist for NF0014_T1 only.
+# A cell **fails QC** when any of the five filters of 7a flags it: missing values, small nucleus, large nucleus, high mass
+# displacement or debris. Step 8 removes the same cells: both read the list in `image_analysis_3D/file_utils/qc_flags.py`.
+# No filter uses the organoid masks.
 #
-# The features are the 7b profiles before normalization, so differences between patients in the UMAP include batch effects.
+# The features are the 7a profiles before normalization, so differences between patients in the UMAP include batch effects.
 #
 # ## Inputs
 # - `data/{patient}/image_based_profiles/4.qc_profiles/sc_flagged_outliers.parquet` for every patient
+# - `data/{patient}/zstack_images/` and `data/{patient}/segmentation_masks/` (for the crops)
 #
 # ## Outputs
 # - `4.processing_image_based_profiles/figures/qc_summary/*.png`
+# - `data/{patient}/image_based_profiles/4.qc_profiles/debris_crop_cache/*.npz`: crop cache, shared with 7a
 # - `4.processing_image_based_profiles/data/qc_summary/qc_counts_patient_treatment.csv`
+# - `4.processing_image_based_profiles/data/qc_summary/qc_counts_patient_filter.csv`
 #
 
 # In[1]:
@@ -37,6 +43,8 @@ from image_analysis_3D.file_utils.notebook_init_utils import (
     bandicoot_check,
     init_notebook,
 )
+from image_analysis_3D.file_utils.qc_flags import QC_FILTERS, check_qc_flags
+from image_analysis_3D.visualization_utils import crop_utils
 from sklearn.preprocessing import StandardScaler
 
 root_dir, in_notebook = init_notebook()
@@ -74,13 +82,20 @@ print(f"{len(profile_paths)} patients: {list(profile_paths)}")
 
 # ## Load every patient
 # Only the columns that all patients share are kept (NF0016_T1 has extra features).
+#
+# **Rows with no treatment annotation are dropped**, so they are in none of the figures or tables. They are empty rows with no
+# well-FOV and no valid object ID. Step 8 removes them too (`Metadata_cqc_nan_detected`). The cell below prints how many there
+# are, and warns if one of them has a well-FOV, because that is a real cell whose well has no match in the platemap.
+#
+# The NF0018_T6 FOV in the folder `E-3` is assumed to be `E5-3` (Fimepinostat). Step 6 makes this correction.
 
 # In[3]:
 
 
 common_columns = None
-for path in profile_paths.values():
+for patient, path in profile_paths.items():
     names = pq.read_schema(path).names
+    check_qc_flags(names, f"{patient} {path.name}")
     common_columns = (
         names
         if common_columns is None
@@ -97,11 +112,30 @@ sc_df = pd.concat(
     ],
     ignore_index=True,
 )
-qc_flag_columns = [c for c in sc_df.columns if c.startswith("Metadata_cqc_")]
+# rows with no metadata are not cells (see the note above)
+no_metadata = sc_df["Metadata_Experiment_Treatment"].isna()
+print(f"Dropped {no_metadata.sum()} of {len(sc_df)} rows with no metadata")
+unmatched_wells = sc_df.loc[
+    no_metadata & sc_df["Metadata_Experiment_WellFOV"].notna(),
+    ["Metadata_patient", "Metadata_Experiment_WellFOV"],
+]
+if len(unmatched_wells):
+    print(
+        f"WARNING: {len(unmatched_wells)} of them have a well-FOV but no treatment:\n"
+        f"{unmatched_wells.value_counts()}"
+    )
+sc_df = sc_df.loc[~no_metadata].reset_index(drop=True)
+
+qc_flag_columns = list(QC_FILTERS)
 sc_df[qc_flag_columns] = sc_df[qc_flag_columns].fillna(False).astype(bool)
 sc_df["Metadata_qc_passed"] = ~sc_df[qc_flag_columns].any(axis=1)
-sc_df["Metadata_Experiment_Treatment"] = sc_df["Metadata_Experiment_Treatment"].fillna(
-    "unknown"
+# one result per cell, so the parts add up to the total: the filter that removed it,
+# or "more than one filter"
+n_filters = sc_df[qc_flag_columns].sum(axis=1)
+sc_df["Metadata_qc_result"] = np.select(
+    [n_filters == 0, n_filters > 1],
+    ["passed", "more than one filter"],
+    default=sc_df[qc_flag_columns].idxmax(axis=1).map(QC_FILTERS),
 )
 print(sc_df.shape)
 print(f"QC flags: {qc_flag_columns}")
@@ -154,15 +188,92 @@ def plot_qc_bars(counts, title, save_name):
     return fig
 
 
-# ### By patient
+# colour follows the filter; blue = passed, as in the other figures
+QC_RESULT_COLORS = {
+    "passed": "#1f77b4",
+    "debris": "#b01e5b",
+    "small nucleus": "#f47230",
+    "large nucleus": "#00b894",
+    "high mass displacement": "#f2a600",
+    "more than one filter": "#6a4ce2",
+    "missing values": "#ee7fac",
+}
+# dark segments that need white numbers
+LIGHT_TEXT_RESULTS = ("passed", "debris", "more than one filter")
+
+
+def plot_qc_breakdown(counts, title, save_name, min_label_percent=4):
+    """Stacked bars of the QC result: cells (top) and percent of the group's cells (bottom)."""
+    counts = counts.loc[counts.sum(axis=1).sort_values(ascending=False).index]
+    percent = 100 * counts.div(counts.sum(axis=1), axis=0)
+    positions = np.arange(len(counts))
+    fig, axes = plt.subplots(2, 1, figsize=(12, 10), sharex=True)
+    for ax, table, ylabel in (
+        (axes[0], counts, "Cells"),
+        (axes[1], percent, "% of the patient's cells"),
+    ):
+        bottom = np.zeros(len(table))
+        for result, color in QC_RESULT_COLORS.items():
+            values = table[result].to_numpy(dtype=float)
+            if not values.any():  # no empty results in the legend
+                continue
+            ax.bar(
+                positions,
+                values,
+                bottom=bottom,
+                color=color,
+                edgecolor="white",
+                linewidth=0.8,
+                width=0.75,
+                label=result,
+            )
+            if table is percent:
+                for x, value, base in zip(positions, values, bottom):
+                    if value >= min_label_percent:
+                        ax.text(
+                            x,
+                            base + value / 2,
+                            f"{value:.0f}",
+                            ha="center",
+                            va="center",
+                            fontsize=9,
+                            color="white" if result in LIGHT_TEXT_RESULTS else "black",
+                        )
+            bottom += values
+        ax.set_ylabel(ylabel)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[1].set_ylim(0, 100)
+    axes[1].set_xticks(positions)
+    axes[1].set_xticklabels(counts.index, rotation=45, ha="right")
+    axes[0].set_title(title, loc="left")
+    axes[0].legend(title="QC result", frameon=False, loc="upper right")
+    fig.tight_layout()
+    fig.savefig(figure_dir / f"{save_name}.png", dpi=150, bbox_inches="tight")
+    return fig
+
+
+# ### By patient, and which filter removes the cells
+# Each cell is counted once: it passed, one filter removed it, or more than one filter flagged it.
+# The table below the figure gives the total for each filter, where a cell flagged by two filters counts in both.
 
 # In[5]:
 
 
-patient_counts = qc_counts(["Metadata_patient"])
-plot_qc_bars(patient_counts, "QC'd cells by patient", "qc_by_patient")
+filter_counts = (
+    pd.crosstab(sc_df["Metadata_patient"], sc_df["Metadata_qc_result"])
+    .reindex(columns=list(QC_RESULT_COLORS), fill_value=0)
+    .rename_axis(columns=None)
+)
+filter_counts.to_csv(table_dir / "qc_counts_patient_filter.csv")
+plot_qc_breakdown(
+    filter_counts,
+    "QC'd cells by patient and by the filter that removes them",
+    "qc_by_patient",
+)
 plt.show()
-patient_counts
+sc_df.groupby("Metadata_patient")[qc_flag_columns].sum().rename(
+    columns=QC_FILTERS
+).join(qc_counts(["Metadata_patient"]))
 
 
 # ### By treatment (all patients pooled)
@@ -178,6 +289,7 @@ treatment_counts
 
 # ### By patient + treatment
 # Left: cells that pass QC. Right: percent of cells that pass QC. An empty cell means that patient has no cells for that treatment.
+# NF0016_T1 has no Staurosporine cells because there are no images for its Staurosporine wells (C2, C11, G2, G11).
 
 # In[7]:
 
@@ -478,3 +590,106 @@ fig.savefig(
     figure_dir / "umap_passed_cells_per_patient.png", dpi=150, bbox_inches="tight"
 )
 plt.show()
+
+
+# ## Crops of cells that pass and fail QC
+# Cells are spread across patients and treatments: one random cell per patient + treatment pair,
+# then taken in turn from each patient, so every patient shows up and the treatments differ.
+#
+# Each crop is a max projection over z: DNA in grey, AGP in magenta, the cell outline in yellow and the
+# nucleus outline in red. Titles give the patient, the treatment, the well-FOV and object ID, and for
+# failed cells the QC flags that removed them. Crops are cached per patient in
+# `4.qc_profiles/debris_crop_cache/` (shared with 7a), so only the first run reads the TIFFs.
+
+# In[14]:
+
+
+N_MONTAGE_CELLS = 24
+MONTAGE_COLUMNS = 6
+location_columns = [
+    f"Metadata_Location_{compartment}_{bound}{axis}"
+    for compartment in ("Cell", "Nuclei")
+    for bound in ("Min", "Max")
+    for axis in "XYZ"
+]
+
+
+def pick_spread(df: pd.DataFrame, n: int) -> pd.DataFrame:
+    """One random cell per patient + treatment, then taken in turn from each patient."""
+    one_per_group = (
+        df.dropna(subset=location_columns + ["Metadata_Object_ObjectID"])
+        .sample(frac=1, random_state=RANDOM_STATE)
+        .drop_duplicates(["Metadata_patient", "Metadata_Experiment_Treatment"])
+    )
+    turn = one_per_group.groupby("Metadata_patient").cumcount()
+    return (
+        one_per_group.assign(_turn=turn)
+        .sort_values(["_turn", "Metadata_patient"])
+        .head(n)
+        .drop(columns="_turn")
+    )
+
+
+def failed_flags(row: pd.Series) -> str:
+    return ", ".join(
+        col.removeprefix("Metadata_cqc_").removesuffix("_outlier").replace("_", " ")
+        for col in qc_flag_columns
+        if row[col]
+    )
+
+
+def plot_qc_montage(df: pd.DataFrame, title: str, save_name: str):
+    n_rows = int(np.ceil(len(df) / MONTAGE_COLUMNS))
+    fig, axes = plt.subplots(
+        n_rows,
+        MONTAGE_COLUMNS,
+        figsize=(MONTAGE_COLUMNS * 3.2, n_rows * 3.7),
+        squeeze=False,
+    )
+    for ax in axes.flat:
+        ax.axis("off")
+    for ax, (_, row) in zip(axes.flat, df.iterrows()):
+        patient_dir = profile_base_dir / "data" / row["Metadata_patient"]
+        cache_dir = (
+            patient_dir
+            / image_based_profiles_subparent_name
+            / "4.qc_profiles"
+            / "debris_crop_cache"
+        )
+        crop_utils.draw_crop(
+            ax, crop_utils.get_crop(patient_dir, row, cache_dir=cache_dir)
+        )
+        lines = [
+            f"{row['Metadata_patient']} | {row['Metadata_Experiment_Treatment']}",
+            f"{row['Metadata_Experiment_WellFOV']} #{int(row['Metadata_Object_ObjectID'])}",
+        ]
+        if not row["Metadata_qc_passed"]:
+            lines.append(f"failed: {failed_flags(row)}")
+        ax.set_title("\n".join(lines), fontsize=7, loc="left")
+    fig.suptitle(
+        f"{title} ({len(df)} cells from {df['Metadata_patient'].nunique()} patients, "
+        f"{df['Metadata_Experiment_Treatment'].nunique()} treatments)\n"
+        "DNA grey, AGP magenta; cell outline yellow, nucleus outline red",
+        fontsize=11,
+    )
+    fig.tight_layout()
+    fig.savefig(figure_dir / f"{save_name}.png", dpi=150, bbox_inches="tight")
+    return fig
+
+
+# In[15]:
+
+
+if in_notebook:
+    passed_cells = pick_spread(sc_df.loc[sc_df["Metadata_qc_passed"]], N_MONTAGE_CELLS)
+    plot_qc_montage(passed_cells, "Cells that PASS QC", "montage_qc_passed")
+    plt.show()
+
+
+# In[16]:
+
+
+if in_notebook:
+    failed_cells = pick_spread(sc_df.loc[~sc_df["Metadata_qc_passed"]], N_MONTAGE_CELLS)
+    plot_qc_montage(failed_cells, "Cells that FAIL QC", "montage_qc_failed")
+    plt.show()

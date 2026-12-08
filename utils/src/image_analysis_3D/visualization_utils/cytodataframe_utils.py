@@ -1,10 +1,14 @@
 import pathlib
 import re
 from dataclasses import dataclass
+from functools import partial
+from unittest.mock import patch
 
 import pandas as pd
 import pyvista as pv
 from cytodataframe import CytoDataFrame
+from image_analysis_3D.file_utils.fov_corrections import fov_folder_name
+from matplotlib.colors import to_hex
 
 
 @dataclass
@@ -77,9 +81,19 @@ def add_label_overlay_and_scale_bar(
     list
         The list of overlay actors.
     """
-    overlay_actors = CytoDataFrame._orig_add_label_overlay_to_plotter(
-        self, plotter=plotter, volume=volume, spacing=spacing, **kwargs
-    )
+    # the "filled" overlay of CytoDataFrame 0.4.0 gives its colours as RGB tuples. PyVista 0.49
+    # only accepts strings in a cmap list, and CytoDataFrame then drops the mask without an error.
+    original_add_volume = plotter.add_volume
+
+    def add_volume_with_hex_cmap(*args, **volume_kwargs):
+        if isinstance(volume_kwargs.get("cmap"), list):
+            volume_kwargs["cmap"] = [to_hex(color) for color in volume_kwargs["cmap"]]
+        return original_add_volume(*args, **volume_kwargs)
+
+    with patch.object(plotter, "add_volume", add_volume_with_hex_cmap):
+        overlay_actors = CytoDataFrame._orig_add_label_overlay_to_plotter(
+            self, plotter=plotter, volume=volume, spacing=spacing, **kwargs
+        )
     # volume is (z, y, x) and the plotter's world units are um via volume_spacing,
     # so the bar stays true to scale when the view is rotated or zoomed
     n_z, n_y, n_x = volume.shape
@@ -179,7 +193,9 @@ def make_voxel_view(
     """
     profiles_df = profiles_df.copy()
     # metadata stores well-FOV as e.g. C11_4, directories on disk use C11-4
-    well_fovs = profiles_df["Metadata_Experiment_WellFOV"].str.replace("_", "-")
+    well_fovs = profiles_df["Metadata_Experiment_WellFOV"].map(
+        lambda well_fov: fov_folder_name(cdf_params.patient, well_fov)
+    )
     profiles_df[f"Image_FileName_{cdf_params.channel}"] = [
         str(
             cdf_params.profile_base_dir
@@ -201,7 +217,7 @@ def make_voxel_view(
         )
     voxel_spacing = tuple(float(value) for value in resolutions.iloc[0])
 
-    return CytoDataFrame(
+    voxel_view = CytoDataFrame(
         data=profiles_df[list_of_columns_to_include],
         data_bounding_box=profiles_df[list(cdf_params.bbox_column_map.values())],
         data_center_xy=profiles_df[cdf_params.center_columns],
@@ -228,3 +244,19 @@ def make_voxel_view(
             "label_overlay_toggle_label_shift_left": 212,
         },
     )
+    # CytoDataFrame calls these two methods without our settings, so bind them to this view:
+    # - show_widget_table does not pass a voxel size on, so it would draw 1 x 1 x 1 voxels and
+    #   the scale bar would not be in um
+    # - the overlay hook is called without cdf_params
+    # object.__setattr__ because pandas treats a normal assignment as a possible column
+    object.__setattr__(
+        voxel_view,
+        "_build_pyvista_viewer",
+        partial(voxel_view._build_pyvista_viewer, spacing=voxel_spacing),
+    )
+    object.__setattr__(
+        voxel_view,
+        "_add_label_overlay_to_plotter",
+        partial(add_label_overlay_and_scale_bar, voxel_view, cdf_params=cdf_params),
+    )
+    return voxel_view

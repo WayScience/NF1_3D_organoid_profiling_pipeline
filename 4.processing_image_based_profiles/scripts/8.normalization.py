@@ -9,18 +9,18 @@
 # population. Normalization is applied independently to each of the six profile types.
 #
 # This is **step 8 of Stage 4 (image-based profiling)**. It runs once per patient
-# and must follow `7b.single_cell_qc.ipynb`.
+# and must follow `7a.single_cell_qc.ipynb`.
 #
 # ## Inputs
 #
 # | File | Stage |
 # |---|---|
 # | `4.qc_profiles/sc_flagged_outliers.parquet` | post-QC hand-crafted SC |
-# | `4.qc_profiles/organoid_flagged_outliers.parquet` | post-QC hand-crafted organoid |
-# | `3.annotated_profiles/sammed_sc_anno.parquet` | deep-learning SC (SAMMed3D) |
-# | `3.annotated_profiles/sammed_organoid_anno.parquet` | deep-learning organoid (SAMMed3D) |
-# | `3.annotated_profiles/nucleocentric_sammed_anno.parquet` | deep-learning nucleocentric (SAMMed3D) |
-# | `3.annotated_profiles/nucleocentric_morphem_anno.parquet` | deep-learning nucleocentric (morphem) |
+# | `3.annotated_profiles/organoid_anno.parquet` | hand-crafted organoid (no QC step) |
+# | `4.qc_profiles/sammed_sc_flagged_outliers.parquet` | deep-learning SC (SAMMed3D), flags from 7a |
+# | `3.annotated_profiles/sammed_organoid_anno.parquet` | deep-learning organoid (SAMMed3D, no QC step) |
+# | `4.qc_profiles/nucleocentric_sammed_flagged_outliers.parquet` | deep-learning nucleocentric (SAMMed3D), flags from 7a |
+# | `4.qc_profiles/nucleocentric_morphem_flagged_outliers.parquet` | deep-learning nucleocentric (morphem), flags from 7a |
 #
 # ## Outputs
 #
@@ -40,12 +40,16 @@
 #   population, producing a robust z-score that is less sensitive to outliers than
 #   standard z-score normalization.
 # - **Reference population**: DMSO-treated samples that passed all QC criteria
-#   (no `Metadata_cqc_*` flag set to True). QC-flagged rows remain in the output
-#   but are excluded from fitting the normalization parameters.
-# - Deep-learning profiles (`sammed_*`, `morphem_*`) do not have corresponding QC
-#   outputs and are normalized using all DMSO samples as the reference.
+#   (the flags in `SC_QC_COLS`: missing values, small nucleus, large nucleus, high mass displacement and debris).
+#   Cells with a flag set to True are dropped before normalization.
+# - Deep-learning single-cell and nucleocentric profiles use the same reference rule, on the
+#   flags propagated by 7a: every flag in `SC_QC_COLS` must be explicitly False. Rows with no
+#   handcrafted counterpart have NaN flags, so they stay in the output but not in the reference.
+# - No QC decision uses the organoid masks: cells are not dropped for a flagged or missing parent
+#   organoid, and organoids are not dropped for their size.
+# - Organoid profiles are normalized to the whole plate, not to DMSO.
 
-# In[1]:
+# In[ ]:
 
 
 import os
@@ -58,6 +62,7 @@ from image_analysis_3D.file_utils.notebook_init_utils import (
     bandicoot_check,
     init_notebook,
 )
+from image_analysis_3D.file_utils.qc_flags import QC_FILTERS, check_qc_flags
 from pycytominer import normalize
 
 root_dir, in_notebook = init_notebook()
@@ -67,7 +72,7 @@ profile_base_dir = bandicoot_check(
     root_dir,
 )
 
-# In[2]:
+# In[ ]:
 
 
 if not in_notebook:
@@ -81,18 +86,12 @@ else:
 
 # ## Functions
 
-# In[3]:
+# In[ ]:
 
 
 ROW_NA_CUTOFF = 0.20  # drop rows with >20% NaN across feature columns
-SC_QC_COLS = [
-    "Metadata_cqc_nan_detected",
-    "Metadata_cqc_organoid_flagged",
-    "Metadata_cqc_small_nuclei_outlier",
-    "Metadata_cqc_large_nuclei_outlier",
-    "Metadata_cqc_mass_displacement_outlier",
-]
-ORGANOID_SC_COLS = ["Metadata_cqc_nan_detected", "Metadata_cqc_small_organoid_outlier"]
+# the same flags count as failed in the 7b figures
+SC_QC_COLS = list(QC_FILTERS)
 
 
 def _drop_qc_samples(
@@ -114,6 +113,7 @@ def _drop_qc_samples(
     pd.DataFrame
         DataFrame with quality control samples dropped
     """
+    check_qc_flags(df.columns, "The profile")
     start_shape = df.shape
     df = df[~df[qc_cols].any(axis=1)]
     end_shape = df.shape
@@ -125,12 +125,10 @@ def _drop_qc_samples(
     return df
 
 
-def _dmso_qc_samples_query(df: pd.DataFrame) -> str:
-    """Build a pandas query string for DMSO rows that passed all QC checks."""
-    cqc_cols = [col for col in df.columns if col.startswith("Metadata_cqc_")]
-    qc_filter = " and ".join(f"`{col}` == False" for col in cqc_cols)
-    base = "Metadata_Experiment_Treatment == 'DMSO'"
-    return f"{base} and {qc_filter}" if qc_filter else base
+def _dmso_qc_samples_query(qc_cols: list[str]) -> str:
+    """Build a pandas query string for DMSO rows where every QC flag is explicitly False."""
+    qc_filter = " and ".join(f"`{col}` == False" for col in qc_cols)
+    return f"Metadata_Experiment_Treatment == 'DMSO' and {qc_filter}"
 
 
 ROW_NA_CUTOFF = 0.20  # drop rows with >20% NaN across feature columns
@@ -165,7 +163,7 @@ def call_both_na_filters(df: pd.DataFrame, feature_cols: list[str]) -> pd.DataFr
     return df
 
 
-# In[4]:
+# In[ ]:
 
 
 ## Pathing
@@ -173,17 +171,17 @@ sc_annotated_path = pathlib.Path(
     f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/4.qc_profiles/sc_flagged_outliers.parquet"
 ).resolve(strict=True)
 organoid_annotated_path = pathlib.Path(
-    f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/4.qc_profiles/organoid_flagged_outliers.parquet"
+    f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/3.annotated_profiles/organoid_anno.parquet"
 ).resolve(strict=True)
 # The 4 deep-learning inputs are optional: a dataset with no deep-learning
-# features (e.g. ZEDProfiler-only) never has 7c produce these files, so each
+# features (e.g. ZEDProfiler-only) never has these files, so each
 # is only resolved here if it actually exists -- normalization for that
 # profile type is skipped below rather than crashing on a missing input.
 sc_sammed_annotated_path = pathlib.Path(
     f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/4.qc_profiles/sammed_sc_flagged_outliers.parquet"
 ).resolve()
 organoid_sc_sammed_annotated_path = pathlib.Path(
-    f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/4.qc_profiles/sammed_organoid_flagged_outliers.parquet"
+    f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/3.annotated_profiles/sammed_organoid_anno.parquet"
 ).resolve()
 nucleocentric_sammed_annotated_path = pathlib.Path(
     f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/4.qc_profiles/nucleocentric_sammed_flagged_outliers.parquet"
@@ -218,7 +216,7 @@ nucleocentric_morphem_normalized_output_path = pathlib.Path(
 ).resolve()
 sc_normalized_output_path.parent.mkdir(parents=True, exist_ok=True)
 
-# In[5]:
+# In[ ]:
 
 
 sc_annotated_profiles = pd.read_parquet(sc_annotated_path)
@@ -242,30 +240,27 @@ nucleocentric_morphem_annotated_profiles = (
 if "well_fov" in sc_annotated_profiles.columns:
     sc_annotated_profiles.drop(columns=["well_fov"], inplace=True)
 
-# In[6]:
+# In[ ]:
 
 
-# drop the qc samples
+# drop the cells that fail QC. Organoids have no QC flags, so no organoid is dropped here.
 sc_annotated_profiles = _drop_qc_samples(
     df=sc_annotated_profiles, qc_cols=SC_QC_COLS, verbose=True
 )
-organoid_annotated_profiles = _drop_qc_samples(
-    df=organoid_annotated_profiles, qc_cols=ORGANOID_SC_COLS, verbose=True
-)
-sc_sammed_annotated_profiles = _drop_qc_samples(
-    df=sc_sammed_annotated_profiles, qc_cols=SC_QC_COLS, verbose=True
-)
-organoid_sammed_annotated_profiles = _drop_qc_samples(
-    df=organoid_sammed_annotated_profiles, qc_cols=ORGANOID_SC_COLS, verbose=True
-)
-nucleocentric_sammed_annotated_profiles = _drop_qc_samples(
-    df=nucleocentric_sammed_annotated_profiles, qc_cols=SC_QC_COLS, verbose=True
-)
-nucleocentric_morphem_annotated_profiles = _drop_qc_samples(
-    df=nucleocentric_morphem_annotated_profiles, qc_cols=SC_QC_COLS, verbose=True
-)
+if has_sc_sammed:
+    sc_sammed_annotated_profiles = _drop_qc_samples(
+        df=sc_sammed_annotated_profiles, qc_cols=SC_QC_COLS, verbose=True
+    )
+if has_nucleocentric_sammed:
+    nucleocentric_sammed_annotated_profiles = _drop_qc_samples(
+        df=nucleocentric_sammed_annotated_profiles, qc_cols=SC_QC_COLS, verbose=True
+    )
+if has_nucleocentric_morphem:
+    nucleocentric_morphem_annotated_profiles = _drop_qc_samples(
+        df=nucleocentric_morphem_annotated_profiles, qc_cols=SC_QC_COLS, verbose=True
+    )
 
-# In[7]:
+# In[ ]:
 
 
 # Metadata columns start with "Metadata_". Use startswith for precision
@@ -357,15 +352,17 @@ nucleocentric_morphem_feature_cols = (
 # identified and separated from feature columns. Features are then normalized using
 # `MAD_robustize` from pycytominer.
 #
-# For hand-crafted profiles (SC, organoid), the reference population is DMSO-treated
-# samples that passed all QC checks — i.e., all `Metadata_cqc_*` flags are `False`.
+# For single-cell and nucleocentric profiles (hand-crafted and deep-learning), the reference population is DMSO-treated
+# samples that passed all QC checks — i.e., all flags in `SC_QC_COLS` are `False`.
 # This prevents outlier cells from skewing the normalization fit while keeping them
 # in the output for downstream filtering decisions.
 #
-# For deep-learning profiles, the reference is all DMSO-treated samples (no QC
-# filter exists for these profiles).
+# Rows with NaN flags (deep-learning objects with no hand-crafted counterpart, see 7a) are not
+# in the reference either, because NaN is not False. They stay in the output.
+#
+# Organoid profiles are normalized to the whole plate, because there are few DMSO organoids.
 
-# In[8]:
+# In[ ]:
 
 
 print(f"Row-level NaN filter (cutoff: >{ROW_NA_CUTOFF:.0%} NaN per row)")
@@ -380,7 +377,7 @@ print("  --------------")
 
 # ## Run normalization
 
-# In[9]:
+# In[ ]:
 
 
 sc_normalized_df = normalize(
@@ -388,7 +385,7 @@ sc_normalized_df = normalize(
     features=sc_feature_cols,
     meta_features=sc_metadata_cols,
     method="standardize",
-    samples=_dmso_qc_samples_query(sc_annotated_profiles),
+    samples=_dmso_qc_samples_query(SC_QC_COLS),
     output_file=sc_normalized_output_path,
     output_type="parquet",
 )
@@ -398,7 +395,7 @@ if has_sc_sammed:
         features=sc_sammed_feature_cols,
         meta_features=sc_sammed_metadata_cols,
         method="standardize",
-        samples="Metadata_Experiment_Treatment == 'DMSO'",
+        samples=_dmso_qc_samples_query(SC_QC_COLS),
         output_file=sc_sammed_normalized_output_path,
         output_type="parquet",
     )
@@ -408,7 +405,7 @@ if has_nucleocentric_sammed:
         features=nucleocentric_sammed_feature_cols,
         meta_features=nucleocentric_sammed_metadata_cols,
         method="standardize",
-        samples="Metadata_Experiment_Treatment == 'DMSO'",
+        samples=_dmso_qc_samples_query(SC_QC_COLS),
         output_file=nucleocentric_sammed_normalized_output_path,
         output_type="parquet",
     )
@@ -418,7 +415,7 @@ if has_nucleocentric_morphem:
         features=nucleocentric_morphem_feature_cols,
         meta_features=nucleocentric_morphem_metadata_cols,
         method="standardize",
-        samples="Metadata_Experiment_Treatment == 'DMSO'",
+        samples=_dmso_qc_samples_query(SC_QC_COLS),
         output_file=nucleocentric_morphem_normalized_output_path,
         output_type="parquet",
     )

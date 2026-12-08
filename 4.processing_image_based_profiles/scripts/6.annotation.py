@@ -35,6 +35,9 @@
 #   `Metadata_Object_*`, `Metadata_Location_*`, `Metadata_Neighbors_*`, `Metadata_Microscopy_*`.
 # - Location and neighbor features are promoted to `Metadata_*` so they are excluded from
 #   normalization and feature selection in downstream steps.
+# - Some FOV folders have a wrong well in their name. `correct_fov_metadata` corrects the well metadata
+#   here, and the folders on disk keep their name. Currently this is one FOV: NF0018_T6 `E-3` is assumed
+#   to be `E5-3` (see `image_analysis_3D/file_utils/fov_corrections.py`).
 
 # In[1]:
 
@@ -44,6 +47,7 @@ import pathlib
 
 import pandas as pd
 from image_analysis_3D.file_utils.arg_parsing_utils import parse_args
+from image_analysis_3D.file_utils.fov_corrections import correct_fov_metadata
 from image_analysis_3D.file_utils.notebook_init_utils import (
     bandicoot_check,
     init_notebook,
@@ -262,6 +266,13 @@ organoid_merged = pd.read_parquet(organoid_merged_path)
 sc_sammed_merged = pd.read_parquet(sc_sammed_merged_path)
 organoid_sammed_merged = pd.read_parquet(organoid_sammed_merged_path)
 nucleocentric_merged = pd.read_parquet(nucleocentric_merged_path)
+
+# correct the FOVs whose folder name has a wrong well
+sc_merged = correct_fov_metadata(sc_merged, patient)
+organoid_merged = correct_fov_metadata(organoid_merged, patient)
+sc_sammed_merged = correct_fov_metadata(sc_sammed_merged, patient)
+organoid_sammed_merged = correct_fov_metadata(organoid_sammed_merged, patient)
+nucleocentric_merged = correct_fov_metadata(nucleocentric_merged, patient)
 
 # In[6]:
 

@@ -18,15 +18,11 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 import tifffile
+from image_analysis_3D.file_utils.fov_corrections import fov_folder_name
 
 CHANNEL_CODES = {"DNA": "405", "AGP": "555"}
 
 _crop_memory_cache: dict = {}
-
-
-def fov_dir_name(well_fov: str) -> str:
-    """Metadata stores the well-FOV as e.g. ``C10_1``; directories on disk use ``C10-1``."""
-    return well_fov.replace("_", "-")
 
 
 @lru_cache(maxsize=32)
@@ -41,7 +37,7 @@ def open_volume(path: str) -> np.ndarray:
 
 def volume_path(patient_dir: pathlib.Path, well_fov: str, kind: str) -> str:
     """Path of a channel image (``DNA``, ``AGP``) or a mask (``cell``, ``nuclei``, ...)."""
-    fov = fov_dir_name(well_fov)
+    fov = fov_folder_name(pathlib.Path(patient_dir).name, well_fov)
     if kind in CHANNEL_CODES:
         return str(
             pathlib.Path(patient_dir)
