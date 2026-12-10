@@ -40,7 +40,7 @@
 #   population, producing a robust z-score that is less sensitive to outliers than
 #   standard z-score normalization.
 # - **Reference population**: DMSO-treated samples that passed all QC criteria
-#   (the flags in `SC_QC_COLS`: missing values, small nucleus, large nucleus, high mass displacement and debris).
+#   (the flags in `SC_QC_COLS`: missing values, small nucleus, large nucleus, high mass displacement, debris, no nucleus / low nucleus contrast, and two or more speckly channels).
 #   Cells with a flag set to True are dropped before normalization.
 # - Deep-learning single-cell and nucleocentric profiles use the same reference rule, on the
 #   flags propagated by 7a: every flag in `SC_QC_COLS` must be explicitly False. Rows with no
@@ -49,7 +49,7 @@
 #   organoid, and organoids are not dropped for their size.
 # - Organoid profiles are normalized to the whole plate, not to DMSO.
 
-# In[ ]:
+# In[1]:
 
 
 import os
@@ -72,7 +72,8 @@ profile_base_dir = bandicoot_check(
     root_dir,
 )
 
-# In[ ]:
+
+# In[2]:
 
 
 if not in_notebook:
@@ -81,12 +82,13 @@ if not in_notebook:
     image_based_profiles_subparent_name = args["image_based_profiles_subparent_name"]
 
 else:
-    patient = "NF0014_T1"
+    patient = "SARCO219_T2"
     image_based_profiles_subparent_name = "image_based_profiles"
+
 
 # ## Functions
 
-# In[ ]:
+# In[3]:
 
 
 ROW_NA_CUTOFF = 0.20  # drop rows with >20% NaN across feature columns
@@ -163,7 +165,7 @@ def call_both_na_filters(df: pd.DataFrame, feature_cols: list[str]) -> pd.DataFr
     return df
 
 
-# In[ ]:
+# In[4]:
 
 
 ## Pathing
@@ -216,7 +218,8 @@ nucleocentric_morphem_normalized_output_path = pathlib.Path(
 ).resolve()
 sc_normalized_output_path.parent.mkdir(parents=True, exist_ok=True)
 
-# In[ ]:
+
+# In[5]:
 
 
 sc_annotated_profiles = pd.read_parquet(sc_annotated_path)
@@ -240,7 +243,8 @@ nucleocentric_morphem_annotated_profiles = (
 if "well_fov" in sc_annotated_profiles.columns:
     sc_annotated_profiles.drop(columns=["well_fov"], inplace=True)
 
-# In[ ]:
+
+# In[6]:
 
 
 # drop the cells that fail QC. Organoids have no QC flags, so no organoid is dropped here.
@@ -260,7 +264,8 @@ if has_nucleocentric_morphem:
         df=nucleocentric_morphem_annotated_profiles, qc_cols=SC_QC_COLS, verbose=True
     )
 
-# In[ ]:
+
+# In[7]:
 
 
 # Metadata columns start with "Metadata_". Use startswith for precision
@@ -346,6 +351,7 @@ nucleocentric_morphem_feature_cols = (
     else []
 )
 
+
 # ## Normalize the profiles
 #
 # For each profile type, metadata columns (those starting with `Metadata_`) are
@@ -362,7 +368,7 @@ nucleocentric_morphem_feature_cols = (
 #
 # Organoid profiles are normalized to the whole plate, because there are few DMSO organoids.
 
-# In[ ]:
+# In[8]:
 
 
 print(f"Row-level NaN filter (cutoff: >{ROW_NA_CUTOFF:.0%} NaN per row)")
@@ -375,9 +381,10 @@ organoid_annotated_profiles = call_both_na_filters(
 print(f"  Organoid handcrafted: {len(organoid_annotated_profiles)} rows remaining")
 print("  --------------")
 
+
 # ## Run normalization
 
-# In[ ]:
+# In[9]:
 
 
 sc_normalized_df = normalize(

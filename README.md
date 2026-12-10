@@ -401,7 +401,7 @@ flowchart TD
     E -.-> oAnnotate[/"sc_anno.parquet<br/>organoid_anno.parquet"/]:::out
 
     subgraph qc["Quality control"]
-        E --> G["<b>Single-cell QC</b><br/>flag NaN · nucleus size and mass displacement outliers · debris<br/>cosmicqc.find_outliers"]
+        E --> G["<b>Single-cell QC</b><br/>flag NaN · nucleus size and mass displacement outliers · debris · missing or low-contrast nuclei · speckly channels<br/>cosmicqc.find_outliers"]
         G -.-> oSCQC[/"sc_flagged_outliers.parquet"/]:::out
     end
 

@@ -53,9 +53,15 @@ def correct_fov_metadata(df: pd.DataFrame, patient: str) -> pd.DataFrame:
 
 
 def fov_folder_name(patient: str, well_fov: str) -> str:
-    """Folder on disk for a well-FOV, given as ``C11_4`` or ``C11-4``."""
+    """Folder on disk for a well-FOV, given as ``C11_4`` or ``C11-4``.
+
+    Both the corrected name (``E5-3``) and the name a profile has before step 6
+    corrects it (the folder and a field number, ``E-3_1``) give the folder.
+    """
     well_fov = str(well_fov).replace("_", "-")
     for (corrected_patient, folder), corrected in FOV_CORRECTIONS.items():
-        if corrected_patient == patient and corrected == well_fov:
+        if corrected_patient != patient:
+            continue
+        if well_fov in (corrected, folder) or well_fov.rsplit("-", 1)[0] == folder:
             return folder
     return well_fov

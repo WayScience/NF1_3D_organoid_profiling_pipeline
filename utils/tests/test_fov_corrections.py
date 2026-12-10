@@ -37,3 +37,12 @@ def test_fov_folder_name():
     assert fov_folder_name("NF0018_T6", "E5-3") == "E-3"
     assert fov_folder_name("NF0018_T6", "E3_1") == "E3-1"
     assert fov_folder_name("NF0014_T1", "E5_3") == "E5-3"
+
+
+def test_fov_folder_name_before_correction():
+    # profiles that step 6 has not corrected yet keep the folder name and a field number
+    assert fov_folder_name("NF0018_T6", "E-3_1") == "E-3"
+    assert fov_folder_name("NF0018_T6", "E-3-1") == "E-3"
+    assert fov_folder_name("NF0018_T6", "E-3") == "E-3"
+    assert fov_folder_name("NF0018_T6", "E3-1") == "E3-1"
+    assert fov_folder_name("NF0014_T1", "E-3_1") == "E-3-1"

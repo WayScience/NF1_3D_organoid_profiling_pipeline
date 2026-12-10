@@ -20,7 +20,7 @@ import pandas as pd
 import tifffile
 from image_analysis_3D.file_utils.fov_corrections import fov_folder_name
 
-CHANNEL_CODES = {"DNA": "405", "AGP": "555"}
+CHANNEL_CODES = {"DNA": "405", "ER": "488", "AGP": "555", "Mito": "640"}
 
 _crop_memory_cache: dict = {}
 
@@ -36,7 +36,7 @@ def open_volume(path: str) -> np.ndarray:
 
 
 def volume_path(patient_dir: pathlib.Path, well_fov: str, kind: str) -> str:
-    """Path of a channel image (``DNA``, ``AGP``) or a mask (``cell``, ``nuclei``, ...)."""
+    """Path of a channel image (``DNA``, ``ER``, ``AGP``, ``Mito``) or a mask (``cell``, ``nuclei``, ...)."""
     fov = fov_folder_name(pathlib.Path(patient_dir).name, well_fov)
     if kind in CHANNEL_CODES:
         return str(
@@ -87,6 +87,47 @@ def read_crop(patient_dir: pathlib.Path, row: pd.Series, pad_xy: int = 30) -> di
             == oid
         ).any(axis=0),
     }
+
+
+def read_fov_crops(
+    patient_dir: pathlib.Path, fov_df: pd.DataFrame, pad_xy: int = 30
+) -> list[dict]:
+    """Crops of every object of one FOV, the same as ``read_crop`` for each row.
+
+    Each volume is read once, only the box that holds all the objects, so a FOV
+    costs one read per volume and not one per object.
+    """
+    well_fov = fov_df["Metadata_Experiment_WellFOV"].iloc[0]
+    paths = {
+        kind: volume_path(patient_dir, well_fov, kind)
+        for kind in ("DNA", "AGP", "cell", "nuclei")
+    }
+    shape = open_volume(paths["DNA"]).shape
+    bboxes = [
+        object_bbox(row, pad_xy=pad_xy, shape=shape) for _, row in fov_df.iterrows()
+    ]
+    union = tuple(
+        slice(min(b[axis].start for b in bboxes), max(b[axis].stop for b in bboxes))
+        for axis in range(3)
+    )
+    volumes = {
+        kind: np.asarray(open_volume(path)[union]) for kind, path in paths.items()
+    }
+    crops = []
+    for (_, row), bbox in zip(fov_df.iterrows(), bboxes):
+        local = tuple(
+            slice(b.start - u.start, b.stop - u.start) for b, u in zip(bbox, union)
+        )
+        oid = row["Metadata_Object_ObjectID"]
+        crops.append(
+            {
+                "dna": volumes["DNA"][local].max(axis=0),
+                "agp": volumes["AGP"][local].max(axis=0),
+                "cell": (volumes["cell"][local] == oid).any(axis=0),
+                "nuc": (volumes["nuclei"][local] == oid).any(axis=0),
+            }
+        )
+    return crops
 
 
 def get_crop(

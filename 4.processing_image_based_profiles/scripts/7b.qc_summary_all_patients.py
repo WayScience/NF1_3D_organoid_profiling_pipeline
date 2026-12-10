@@ -11,8 +11,8 @@
 # 3. Run a second UMAP on the cells that **pass QC** only, coloured by patient, treatment, tumor type and plate.
 # 4. Show image crops of cells that **pass** and **fail** QC, spread across patients and treatments.
 #
-# A cell **fails QC** when any of the five filters of 7a flags it: missing values, small nucleus, large nucleus, high mass
-# displacement or debris. Step 8 removes the same cells: both read the list in `image_analysis_3D/file_utils/qc_flags.py`.
+# A cell **fails QC** when any of the seven filters of 7a flags it: missing values, small nucleus, large nucleus, high mass
+# displacement, debris, no nucleus / low nucleus contrast, or two or more speckly channels. Step 8 removes the same cells: both read the list in `image_analysis_3D/file_utils/qc_flags.py`.
 # No filter uses the organoid masks.
 #
 # The features are the 7a profiles before normalization, so differences between patients in the UMAP include batch effects.
@@ -23,7 +23,9 @@
 #
 # ## Outputs
 # - `4.processing_image_based_profiles/figures/qc_summary/*.png`
-# - `data/{patient}/image_based_profiles/4.qc_profiles/debris_crop_cache/*.npz`: crop cache, shared with 7a
+# - `4.processing_image_based_profiles/data/crop_cache/{patient}/*.npz`: crop cache, shared with 7a (ignored by git)
+# - `4.processing_image_based_profiles/data/embeddings/umap_{all,passed}_cells.parquet`: the UMAP coordinates. They are loaded on the next run,
+#   and fitted again only when the cells or features change
 # - `4.processing_image_based_profiles/data/qc_summary/qc_counts_patient_treatment.csv`
 # - `4.processing_image_based_profiles/data/qc_summary/qc_counts_patient_filter.csv`
 #
@@ -38,14 +40,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
-import umap
+from image_analysis_3D.file_utils.embedding_cache import cached_umap
 from image_analysis_3D.file_utils.notebook_init_utils import (
     bandicoot_check,
     init_notebook,
 )
 from image_analysis_3D.file_utils.qc_flags import QC_FILTERS, check_qc_flags
 from image_analysis_3D.visualization_utils import crop_utils
-from sklearn.preprocessing import StandardScaler
 
 root_dir, in_notebook = init_notebook()
 
@@ -67,6 +68,13 @@ figure_dir = root_dir / "4.processing_image_based_profiles" / "figures" / "qc_su
 figure_dir.mkdir(parents=True, exist_ok=True)
 table_dir = root_dir / "4.processing_image_based_profiles" / "data" / "qc_summary"
 table_dir.mkdir(parents=True, exist_ok=True)
+# the crop QC app uses the same files
+embedding_dir = root_dir / "4.processing_image_based_profiles" / "data" / "embeddings"
+CELL_ID_COLUMNS = [
+    "Metadata_patient",
+    "Metadata_Experiment_WellFOV",
+    "Metadata_Object_ObjectID",
+]
 
 profile_paths = {
     path.parents[2].name: path
@@ -195,11 +203,13 @@ QC_RESULT_COLORS = {
     "small nucleus": "#f47230",
     "large nucleus": "#00b894",
     "high mass displacement": "#f2a600",
+    "no / low-contrast nucleus": "#7f7f7f",
+    "speckly channels": "#8c564b",
     "more than one filter": "#6a4ce2",
     "missing values": "#ee7fac",
 }
 # dark segments that need white numbers
-LIGHT_TEXT_RESULTS = ("passed", "debris", "more than one filter")
+LIGHT_TEXT_RESULTS = ("passed", "debris", "more than one filter", "speckly channels")
 
 
 def plot_qc_breakdown(counts, title, save_name, min_label_percent=4):
@@ -365,10 +375,12 @@ features = features.fillna(features.median())
 features = features.loc[:, features.std() > 0]
 print(f"UMAP on {features.shape[0]} cells x {features.shape[1]} features")
 
-embedding = umap.UMAP(random_state=RANDOM_STATE).fit_transform(
-    StandardScaler().fit_transform(features).astype(np.float32)
+sc_df[["UMAP1", "UMAP2"]] = cached_umap(
+    features,
+    sc_df[CELL_ID_COLUMNS],
+    embedding_dir / "umap_all_cells.parquet",
+    random_state=RANDOM_STATE,
 )
-sc_df["UMAP1"], sc_df["UMAP2"] = embedding[:, 0], embedding[:, 1]
 
 
 # In[9]:
@@ -527,10 +539,12 @@ print(
     f"UMAP on {passed_features.shape[0]} passing cells x {passed_features.shape[1]} features"
 )
 
-passed_embedding = umap.UMAP(random_state=RANDOM_STATE).fit_transform(
-    StandardScaler().fit_transform(passed_features).astype(np.float32)
+passed_df[["UMAP1", "UMAP2"]] = cached_umap(
+    passed_features,
+    passed_df[CELL_ID_COLUMNS],
+    embedding_dir / "umap_passed_cells.parquet",
+    random_state=RANDOM_STATE,
 )
-passed_df["UMAP1"], passed_df["UMAP2"] = passed_embedding[:, 0], passed_embedding[:, 1]
 
 
 # In[12]:
@@ -599,12 +613,14 @@ plt.show()
 # Each crop is a max projection over z: DNA in grey, AGP in magenta, the cell outline in yellow and the
 # nucleus outline in red. Titles give the patient, the treatment, the well-FOV and object ID, and for
 # failed cells the QC flags that removed them. Crops are cached per patient in
-# `4.qc_profiles/debris_crop_cache/` (shared with 7a), so only the first run reads the TIFFs.
+# `4.processing_image_based_profiles/data/crop_cache/` (shared with 7a), so only the first run reads the TIFFs.
 
 # In[14]:
 
 
 N_MONTAGE_CELLS = 24
+# in the repository (ignored by git), not on the mount: shared with 7a
+crop_cache_root = root_dir / "4.processing_image_based_profiles" / "data" / "crop_cache"
 MONTAGE_COLUMNS = 6
 location_columns = [
     f"Metadata_Location_{compartment}_{bound}{axis}"
@@ -650,12 +666,7 @@ def plot_qc_montage(df: pd.DataFrame, title: str, save_name: str):
         ax.axis("off")
     for ax, (_, row) in zip(axes.flat, df.iterrows()):
         patient_dir = profile_base_dir / "data" / row["Metadata_patient"]
-        cache_dir = (
-            patient_dir
-            / image_based_profiles_subparent_name
-            / "4.qc_profiles"
-            / "debris_crop_cache"
-        )
+        cache_dir = crop_cache_root / row["Metadata_patient"]
         crop_utils.draw_crop(
             ax, crop_utils.get_crop(patient_dir, row, cache_dir=cache_dir)
         )

@@ -7,9 +7,10 @@
 # Flag low-quality single cells of one patient, in four parts:
 #
 # 1. **Nucleus QC**: flag cells with missing values, abnormally small or large nuclei, or high mass displacement.
-# 2. **Debris filter**: flag segmented "cells" that lack a nucleus, or that appear to lack one.
+# 2. **Debris, nucleus contrast and speckle filters**: flag segmented "cells" that lack a nucleus, or that appear to lack one,
+#    nuclei that do not stand out from the DNA signal around them, and cells with two or more channels that are only noise.
 # 3. **Save**: write the flags to the single-cell profile and copy them to the deep-learning profiles, which have no QC of their own.
-# 4. **Check the debris cutoffs**: figures only.
+# 4. **Check the cutoffs of part 2**: figures only.
 #
 # This notebook only sets flags. Step 8 removes a cell when **any** of these flags is True:
 #
@@ -20,6 +21,8 @@
 # | 1 | `Metadata_cqc_large_nuclei_outlier` |
 # | 1 | `Metadata_cqc_mass_displacement_outlier` |
 # | 2 | `Metadata_cqc_debris` (any of the four `Metadata_cqc_debris_<condition>_is_outlier` flags) |
+# | 2 | `Metadata_cqc_no_or_low_contrast_nucleus` |
+# | 2 | `Metadata_cqc_speckly_channels` (two or more of the four `Metadata_cqc_speckly_<channel>` flags) |
 #
 # 7b and step 8 read this list from `image_analysis_3D/file_utils/qc_flags.py`.
 #
@@ -45,13 +48,14 @@
 # |---|---|---|
 # | `sc_flagged_outliers.parquet` | 3 | single-cell profiles with the `Metadata_cqc_*` flags |
 # | `{sammed_sc,nucleocentric_sammed,nucleocentric_morphem}_flagged_outliers.parquet` | 3 | deep-learning profiles with the same flags |
-# | `sc_debris_mask_features.parquet` | 2 | cache of the mask-based metrics. A FOV is measured again when its mask files, object IDs or bounding boxes change |
-# | `debris_crop_cache/*.npz` | 4 | cache of the 2D crops. Delete the folder, or set `REBUILD_CROP_CACHE = True`, after the images or masks change |
+# | `sc_debris_mask_features.parquet` | 2 | cache of the metrics measured from the masks and the DNA image. A FOV is measured again when its mask or DNA files, object IDs or bounding boxes change |
+# | `sc_speckle_scores.parquet` | 2 | cache of the speckle score of each channel. A FOV is measured again when its cell mask or channel files, object IDs or bounding boxes change |
+# | `4.processing_image_based_profiles/data/crop_cache/{patient}/*.npz` | 4 | cache of the 2D crops. Delete the folder, or set `REBUILD_CROP_CACHE = True`, after the images or masks change |
 # | `sc_debris_flagged_exploration.parquet` | 4 | only when `SAVE_DEBRIS_PROFILES = True` |
 #
 # The debris figures go to `4.processing_image_based_profiles/figures/debris_filter/{patient}/`.
 
-# In[1]:
+# In[ ]:
 
 
 import hashlib
@@ -74,6 +78,7 @@ from image_analysis_3D.file_utils.notebook_init_utils import (
     init_notebook,
 )
 from image_analysis_3D.file_utils.qc_flags import QC_FILTERS, check_qc_flags
+from image_analysis_3D.image_utils.speckle import speckle_score
 from image_analysis_3D.visualization_utils import crop_utils
 from image_analysis_3D.visualization_utils.crop_utils import (
     CHANNEL_CODES,
@@ -85,6 +90,7 @@ from image_analysis_3D.visualization_utils.cytodataframe_utils import (
     add_label_overlay_and_scale_bar,
     make_voxel_view,
 )
+from scipy.ndimage import distance_transform_edt
 from sklearn.preprocessing import StandardScaler
 
 root_dir, in_notebook = init_notebook()
@@ -94,7 +100,8 @@ profile_base_dir = bandicoot_check(
     root_dir,
 )
 
-# In[2]:
+
+# In[ ]:
 
 
 if not in_notebook:
@@ -102,7 +109,7 @@ if not in_notebook:
     patient = args["patient"]
     image_based_profiles_subparent_name = args["image_based_profiles_subparent_name"]
 else:
-    patient = "NF0014_T1"
+    patient = "SARCO219_T2"
     image_based_profiles_subparent_name = "image_based_profiles"
 
 # Write the single-cell profiles with the debris metrics and flags to a separate file
@@ -118,8 +125,26 @@ RANDOM_STATE = 0
 # Re-read every crop from the TIFFs and overwrite the crop cache
 REBUILD_CROP_CACHE = False
 
+# Nucleus contrast filter: a nucleus must be at least this many background standard
+# deviations brighter (DNA) than the background ring around it. Same value for every patient.
+MIN_NUCLEUS_CONTRAST = 1.0
+# The ring starts this far from the nucleus outline (skips blur at the edge) and is this wide, in um
+RING_GAP_UM = 0.5
+RING_WIDTH_UM = 2.0
+# With fewer background voxels than this (nucleus packed in by others), contrast is not measured
+MIN_RING_VOXELS = 50
+
+# Speckle filter: a channel with a lower score is noise in that cell (0 = noise, 1 = structure),
+# and a cell with at least this many of those channels is flagged. Same values for every patient.
+SPECKLE_CHANNELS = ["DNA", "ER", "AGP", "Mito"]
+MIN_SPECKLE_SCORE = 0.2
+MIN_SPECKLY_CHANNELS = 2
+# distance in pixels between the compared pixels
+SPECKLE_LAG = 2
+
 OBJECT_KEYS = ["Metadata_Experiment_WellFOV", "Metadata_Object_ObjectID"]
 CQC_PREFIX = "Metadata_cqc_"
+
 
 # ## Paths
 
@@ -138,8 +163,12 @@ sc_qc_path = qc_dir / "sc_flagged_outliers.parquet"
 DL_PROFILES = ["sammed_sc", "nucleocentric_sammed", "nucleocentric_morphem"]
 
 mask_feature_cache_path = qc_dir / "sc_debris_mask_features.parquet"
+speckle_cache_path = qc_dir / "sc_speckle_scores.parquet"
 debris_output_path = qc_dir / "sc_debris_flagged_exploration.parquet"
-crop_cache_dir = qc_dir / "debris_crop_cache"
+# in the repository (ignored by git), not on the mount: shared with 7b
+crop_cache_dir = (
+    root_dir / "4.processing_image_based_profiles" / "data" / "crop_cache" / patient
+)
 crop_cache_dir.mkdir(parents=True, exist_ok=True)
 figure_dir = (
     root_dir
@@ -149,6 +178,7 @@ figure_dir = (
     / patient
 )
 figure_dir.mkdir(parents=True, exist_ok=True)
+
 
 # ## Functions
 # ### 3D views
@@ -393,7 +423,7 @@ def propagate_cqc(
 # around each object is read from disk. `crop_utils` is shared with 7b.
 # The debris helpers use the tables and cutoffs that part 2 defines.
 
-# In[6]:
+# In[ ]:
 
 
 BBOX_COLUMNS = [
@@ -409,10 +439,11 @@ def volume_path(well_fov: str, kind: str) -> str:
 
 
 def mask_signature(fov_df: pd.DataFrame) -> str:
-    """Identifies the inputs of one FOV's mask metrics: mask files, object IDs and bounding boxes."""
+    """Identifies the inputs of one FOV's metrics: mask and DNA files, object IDs, bounding boxes, ring."""
     well_fov = fov_df["Metadata_Experiment_WellFOV"].iloc[0]
     digest = hashlib.sha256(well_fov.encode())
-    for kind in ("cell", "nuclei"):
+    digest.update(f"ring:{RING_GAP_UM}:{RING_WIDTH_UM}:{MIN_RING_VOXELS};".encode())
+    for kind in ("cell", "nuclei", "DNA"):
         stat = os.stat(volume_path(well_fov, kind))
         digest.update(f"{kind}:{stat.st_size}:{stat.st_mtime_ns};".encode())
     inputs = fov_df[["Metadata_Object_ObjectID"] + BBOX_COLUMNS].astype("float64")
@@ -421,14 +452,48 @@ def mask_signature(fov_df: pd.DataFrame) -> str:
     return digest.hexdigest()
 
 
+def nucleus_contrast(
+    nuc_labels: np.ndarray, dna: np.ndarray, oid: int, pixel_um: float
+) -> float:
+    """DNA contrast-to-noise of one nucleus: (nucleus mean - ring mean) / ring standard deviation.
+
+    The ring is drawn around the nucleus in each z-slice that holds it, and leaves out
+    every other nucleus. Dividing by the ring's standard deviation makes the value
+    independent of the camera offset and gain, so one cutoff works for every patient.
+
+    Returns 0 when the nucleus has no voxels, and NaN when the ring is too small to measure.
+    """
+    nuc = nuc_labels == oid
+    in_slice = nuc.any(axis=(1, 2))
+    if not in_slice.any():
+        return 0.0
+    nuc, nuc_labels, dna = nuc[in_slice], nuc_labels[in_slice], dna[in_slice]
+    distance_um = np.stack([distance_transform_edt(~s) for s in nuc]) * pixel_um
+    ring = (
+        (distance_um > RING_GAP_UM)
+        & (distance_um <= RING_GAP_UM + RING_WIDTH_UM)
+        & (nuc_labels == 0)
+        & (dna > 0)  # the image borders are padded with zeros
+    )
+    if ring.sum() < MIN_RING_VOXELS:
+        return np.nan
+    background = dna[ring].astype(np.float64)
+    difference = dna[nuc].mean(dtype=np.float64) - background.mean()
+    return float(difference / max(background.std(), 1e-6))
+
+
 def mask_features_for_fov(fov_df: pd.DataFrame) -> pd.DataFrame:
     well_fov = fov_df["Metadata_Experiment_WellFOV"].iloc[0]
     cell_mask = open_volume(volume_path(well_fov, "cell"))
     nuc_mask = open_volume(volume_path(well_fov, "nuclei"))
+    dna_vol = open_volume(volume_path(well_fov, "DNA"))
+    pixel_um = float(fov_df["Metadata_Microscopy_XResolutionUm"].iloc[0])
+    ring_pad = int(np.ceil((RING_GAP_UM + RING_WIDTH_UM) / pixel_um)) + 1
     records = []
     for _, row in fov_df.iterrows():
         oid = row["Metadata_Object_ObjectID"]
-        bbox = object_bbox(row, pad_xy=1, shape=cell_mask.shape)
+        # padded so that the background ring fits; the cell and nucleus are the same at any padding
+        bbox = object_bbox(row, pad_xy=ring_pad, shape=cell_mask.shape)
         cell = np.asarray(cell_mask[bbox]) == oid
         nuc_labels = np.asarray(nuc_mask[bbox])
         nuc = nuc_labels == oid
@@ -439,6 +504,10 @@ def mask_features_for_fov(fov_df: pd.DataFrame) -> pd.DataFrame:
             {
                 "Metadata_Experiment_WellFOV": well_fov,
                 "Metadata_Object_ObjectID": oid,
+                "nucleus_voxels": int(nuc_voxels),
+                "nucleus_contrast": nucleus_contrast(
+                    nuc_labels, np.asarray(dna_vol[bbox]), oid, pixel_um
+                ),
                 "nucleus_in_cell_fraction": overlap / nuc_voxels if nuc_voxels else 0.0,
                 "nucleus_occupancy_mask": overlap / cell_voxels
                 if cell_voxels
@@ -449,6 +518,50 @@ def mask_features_for_fov(fov_df: pd.DataFrame) -> pd.DataFrame:
             }
         )
     return pd.DataFrame.from_records(records)
+
+
+def speckle_signature(fov_df: pd.DataFrame) -> str:
+    """Identifies the inputs of one FOV's speckle scores: mask and channel files, object IDs, bounding boxes."""
+    well_fov = fov_df["Metadata_Experiment_WellFOV"].iloc[0]
+    digest = hashlib.sha256(well_fov.encode())
+    digest.update(f"lag:{SPECKLE_LAG};".encode())
+    for kind in ("cell", *SPECKLE_CHANNELS):
+        stat = os.stat(volume_path(well_fov, kind))
+        digest.update(f"{kind}:{stat.st_size}:{stat.st_mtime_ns};".encode())
+    inputs = fov_df[["Metadata_Object_ObjectID"] + BBOX_COLUMNS].astype("float64")
+    inputs = inputs.sort_values("Metadata_Object_ObjectID")
+    digest.update(np.ascontiguousarray(inputs.to_numpy()).tobytes())
+    return digest.hexdigest()
+
+
+def largest_slice(row: pd.Series, channels: list[str], pad_xy: int = 0) -> tuple:
+    """The channels and the cell mask in the z-slice where the cell is largest."""
+    well_fov = row["Metadata_Experiment_WellFOV"]
+    cell_mask = open_volume(volume_path(well_fov, "cell"))
+    z, y, x = object_bbox(row, pad_xy=pad_xy, shape=cell_mask.shape)
+    cell = np.asarray(cell_mask[z, y, x]) == row["Metadata_Object_ObjectID"]
+    best = int(cell.sum(axis=(1, 2)).argmax())
+    images = {
+        channel: np.asarray(
+            open_volume(volume_path(well_fov, channel))[z.start + best, y, x]
+        )
+        for channel in channels
+    }
+    return images, cell[best]
+
+
+def speckle_scores_for_fov(fov_df: pd.DataFrame) -> pd.DataFrame:
+    records = []
+    for _, row in fov_df.iterrows():
+        images, cell = largest_slice(row, SPECKLE_CHANNELS)
+        records.append(
+            {key: row[key] for key in OBJECT_KEYS}
+            | {
+                f"speckle_score_{channel}": speckle_score(image, cell, SPECKLE_LAG)
+                for channel, image in images.items()
+            }
+        )
+    return pd.DataFrame(records)
 
 
 # ### Metric transforms and axis labels
@@ -486,7 +599,7 @@ def label_metric_axis(ax, metric: str, which: str = "x", fontsize: int = 9):
 
 # ### Debris plots
 
-# In[8]:
+# In[ ]:
 
 
 def get_crop(row: pd.Series, pad_xy: int = 30) -> dict:
@@ -528,7 +641,18 @@ def plot_crop_montage(
         )
         if tag_column is not None and pd.notna(row.get(tag_column)):
             header = f"[{row[tag_column]}] {header}"
-        status = "DEBRIS" if row.get("Metadata_cqc_debris", False) else "kept"
+        status = (
+            " + ".join(
+                label
+                for label, flag in (
+                    ("DEBRIS", "Metadata_cqc_debris"),
+                    ("LOW CONTRAST", "Metadata_cqc_no_or_low_contrast_nucleus"),
+                    ("SPECKLY", "Metadata_cqc_speckly_channels"),
+                )
+                if row.get(flag, False)
+            )
+            or "kept"
+        )
         info = ", ".join(
             f"{SHORT.get(col, col.removeprefix('Metadata_CQC_'))}={row[col]:.2f}"
             for col in dict.fromkeys(info_columns)
@@ -748,6 +872,7 @@ NUCLEUS_OUTLIERS = {
     ),
 }
 
+
 # In[10]:
 
 
@@ -781,6 +906,7 @@ print(
 )
 sc_profiles_df[nucleus_flag_columns].sum()
 
+
 # ### View nuclei in 3D to tune this patient's thresholds
 # #### Small nuclei outliers
 
@@ -792,6 +918,7 @@ show_nuclei(
     ["Nuclei_NoChannel_VolumeSizeShape_Volume"],
 )
 
+
 # #### Large nuclei outliers
 
 # In[12]:
@@ -801,6 +928,7 @@ show_nuclei(
     sc_profiles_df.loc[sc_profiles_df["Metadata_cqc_large_nuclei_outlier"]],
     ["Nuclei_NoChannel_VolumeSizeShape_Volume"],
 )
+
 
 # #### High mass displacement outliers
 
@@ -812,6 +940,7 @@ show_nuclei(
     ["Nuclei_DNA_Intensity_MassDisplacement"],
 )
 
+
 # #### Random nuclei, with their flags
 
 # In[14]:
@@ -822,7 +951,9 @@ show_nuclei(
     list(NUCLEUS_OUTLIERS) + ["Nuclei_NoChannel_VolumeSizeShape_Volume"],
 )
 
-# ## Part 2: debris filter
+
+# ## Part 2: debris, nucleus contrast and speckle filters
+# ### Debris filter
 # Flag **debris**: segmented "cells" that lack a nucleus, or that appear to lack one.
 #
 # 1. Nucleus-presence metrics are computed per cell and stored as **`Metadata_CQC_*`** columns.
@@ -859,6 +990,8 @@ show_nuclei(
 # **Why nucleus/cytoplasm DNA contrast is not a cutoff:** when the cell mask is barely larger than the nucleus,
 # the "cytoplasm" is a thin rim that carries the same DNA signal as the nucleus. The contrast is then near 1
 # for many *real* nuclei. Comparing nuclear DNA with the other nuclei in the same FOV avoids this.
+# The **nucleus contrast filter** (below) also avoids it: it compares the nucleus with a ring of fixed width outside it,
+# not with the cytoplasm mask.
 #
 # ### Cells to score
 # Cells with NaN in the key columns (`Metadata_cqc_nan_detected`) cannot be scored and are left out.
@@ -877,16 +1010,17 @@ resolution_um = {
 }
 print(f"Voxel size (um): {resolution_um}")
 
+
 # ### Compute the `Metadata_CQC_*` metrics
 # #### Mask-based metrics
-# Measured on each cell's own label in the cell and nuclei masks. The first run reads every FOV's masks
-# (several minutes over the mount). The result is cached per FOV,
-# and a FOV is measured again when its mask files, object IDs or bounding boxes change.
+# Measured on each cell's own label in the cell and nuclei masks. The nucleus contrast also needs the DNA image.
+# The first run reads every FOV's masks and DNA image (slow over the mount). The result is cached per FOV,
+# and a FOV is measured again when its mask or DNA files, object IDs or bounding boxes change.
 
-# In[16]:
+# In[ ]:
 
 
-# cached metrics are reused only for FOVs whose masks, object IDs and bounding boxes are unchanged
+# cached metrics are reused only for FOVs whose masks, DNA image, object IDs and bounding boxes are unchanged
 cached_fovs = {}
 if mask_feature_cache_path.exists():
     cached_df = pd.read_parquet(mask_feature_cache_path)
@@ -895,6 +1029,19 @@ if mask_feature_cache_path.exists():
         cached_fovs = dict(list(cached_df.groupby("mask_signature")))
 
 fov_groups = list(sc_df.groupby("Metadata_Experiment_WellFOV"))
+# check every file now, not after an hour of measuring
+missing_files = [
+    path
+    for well_fov, _ in fov_groups
+    for kind in ("cell", "nuclei", "DNA", *SPECKLE_CHANNELS)
+    if not os.path.exists(path := volume_path(well_fov, kind))
+]
+if missing_files:
+    raise FileNotFoundError(
+        f"{len(missing_files)} mask or image files of {patient} do not exist, for example "
+        f"{missing_files[:3]}. If a FOV folder has a wrong name, add it to FOV_CORRECTIONS in "
+        "utils/src/image_analysis_3D/file_utils/fov_corrections.py."
+    )
 frames = []
 n_measured = 0
 for i, (_, fov_df) in enumerate(fov_groups, start=1):
@@ -917,6 +1064,7 @@ mask_features_aligned = sc_df[OBJECT_KEYS].merge(
     mask_features_df, on=OBJECT_KEYS, how="left"
 )
 assert len(mask_features_aligned) == len(sc_df)
+
 
 # #### All metrics
 # Four of the metrics are ratios, and they are log10-transformed before cosmicqc computes z-scores.
@@ -1016,6 +1164,7 @@ TICK_STYLE = {
 
 cqc_metrics_df.describe(percentiles=[0.01, 0.05, 0.5]).T
 
+
 # ### Flag debris with cosmicqc
 # Each condition is one metric with a z-score cutoff (negative = flag below the mean).
 # A cell is debris when **any** condition fires.
@@ -1094,11 +1243,13 @@ print(
     f"\nDebris: {debris_df['Metadata_cqc_debris'].mean():.1%} of {len(debris_df)} cells"
 )
 
+
 # In[19]:
 
 
 # The labelled result is a CytoDataFrame; its display options carry the cosmicqc cutoffs
 print(type(debris_cdf).__name__, debris_cdf._custom_attrs.get("display_options"))
+
 
 # In[20]:
 
@@ -1113,24 +1264,168 @@ print(
 print("\nOverlap with the nucleus QC flags (debris cells that also carry each flag):")
 debris_df.loc[debris_df["Metadata_cqc_debris"], list(NUCLEUS_OUTLIERS)].sum()
 
+
+# ### Flag missing and low-contrast nuclei
+# The debris conditions compare a nucleus with its own cell or with the other nuclei of the FOV. Neither finds a
+# "nucleus" drawn on background or haze when most nuclei in the FOV are like that. This filter checks each nucleus against
+# the DNA signal right next to it:
+#
+# **contrast = (mean DNA in the nucleus - mean DNA in the ring) / standard deviation of the ring**
+#
+# The ring starts 0.5 um outside the nucleus, is 2 um wide, and leaves out all other nuclei.
+# `Metadata_cqc_no_or_low_contrast_nucleus` is True when:
+# - **there is no nucleus**: the nuclei mask has no voxel with the cell's object ID (contrast is set to 0), or
+# - **the contrast is below `MIN_NUCLEUS_CONTRAST`** (1.0): the nucleus is less than one background standard deviation
+#   brighter than its surroundings.
+#
+# Cells with a missing nucleus volume are not scored here: `Metadata_cqc_nan_detected` already removes them.
+# A nucleus with almost no background around it (contrast is NaN) cannot be measured, and is **not** flagged.
+#
+# **The cutoff is a fixed value, not a z-score.** When most nuclei of a patient have low contrast, the patient's mean is
+# low too, and a z-score cutoff flags nothing. The value 1.0 was chosen by eye on crops from 12 FOVs of each of
+# NF0014_T1, NF0021_T1, NF0037_T1_CQ1 and SARCO219_T2. Check it in part 4 for each patient.
+
+# In[ ]:
+
+
+debris_df["Metadata_CQC_NucleusContrast"] = mask_features_aligned[
+    "nucleus_contrast"
+].to_numpy()
+no_nucleus = mask_features_aligned["nucleus_voxels"].to_numpy() == 0
+# NaN < cutoff is False: a nucleus that cannot be measured is not flagged
+debris_df["Metadata_cqc_no_or_low_contrast_nucleus"] = (
+    debris_df["Metadata_CQC_NucleusContrast"] < MIN_NUCLEUS_CONTRAST
+)
+
+low_contrast = debris_df["Metadata_cqc_no_or_low_contrast_nucleus"]
+already_flagged = debris_df[[*NUCLEUS_OUTLIERS, "Metadata_cqc_debris"]].any(axis=1)
+print(f"No nucleus in the mask: {no_nucleus.sum()}")
+print(
+    f"Nucleus contrast below {MIN_NUCLEUS_CONTRAST}: {(low_contrast & ~no_nucleus).sum()}"
+)
+print(
+    f"Contrast not measurable (not flagged): {debris_df['Metadata_CQC_NucleusContrast'].isna().sum()}"
+)
+print(
+    f"Flagged: {low_contrast.sum()} of {len(debris_df)} cells ({low_contrast.mean():.1%}), "
+    f"of which {(low_contrast & ~already_flagged).sum()} pass every other filter"
+)
+debris_df["Metadata_CQC_NucleusContrast"].describe(percentiles=[0.01, 0.05, 0.25, 0.5])
+
+
+# ### Flag cells with speckly channels
+# When a channel has no visible signal in a cell, its features measure camera noise. This filter finds those channels.
+#
+# **speckle score = correlation between pixels 2 pixels apart, inside the cell**
+#
+# It is measured for DNA, ER, AGP and Mito, in the z-slice where the cell is largest. Real structure is wider than
+# 2 pixels, so the score is near 1. Noise is different in every pixel, so the score is near 0. A dim signal is lost in
+# the noise, so the score also falls when a channel gets dim.
+#
+# - `Metadata_cqc_speckly_<channel>` is True when the score is below `MIN_SPECKLE_SCORE` (0.2). **These four flags do not remove
+#   cells.** They show which channels of a kept cell are not usable.
+# - `Metadata_cqc_speckly_channels` is True when at least `MIN_SPECKLY_CHANNELS` (2) channels are speckly. **Step 8 removes these
+#   cells.**
+#
+# A cell that is too small to score is **not** flagged.
+#
+# **The cutoff is a fixed value, not a z-score**, for the same reason as the nucleus contrast. The value 0.2 was chosen by eye on
+# crops from up to 8 FOVs of each of 12 patients. One speckly channel does not remove a cell, because in
+# SARCO219_T2 the DNA was speckly in 90% of those cells.
+#
+# **Problems of a whole patient are only printed.** The cell below warns when a channel is speckly in most cells, or when it is
+# almost empty: a median of 2 grey levels or less (the images have 8-bit values times 257). An almost empty channel can
+# pass the speckle score, because the few pixels that are not 0 can be next to each other. No features are changed.
+
+# In[ ]:
+
+
+cached_speckle = {}
+if speckle_cache_path.exists():
+    cached_speckle = dict(
+        list(pd.read_parquet(speckle_cache_path).groupby("speckle_signature"))
+    )
+
+frames = []
+n_measured = 0
+for i, (_, fov_df) in enumerate(fov_groups, start=1):
+    signature = speckle_signature(fov_df)
+    if signature in cached_speckle:
+        frames.append(cached_speckle[signature])
+    else:
+        frames.append(
+            speckle_scores_for_fov(fov_df).assign(speckle_signature=signature)
+        )
+        n_measured += 1
+        if n_measured % 10 == 0:
+            print(f"{i}/{len(fov_groups)} FOVs done")
+speckle_df = pd.concat(frames, ignore_index=True)
+if n_measured:
+    speckle_df.to_parquet(speckle_cache_path, index=False)
+print(
+    f"Speckle scores: {n_measured} FOVs measured, {len(fov_groups) - n_measured} from the cache"
+)
+
+speckle_aligned = sc_df[OBJECT_KEYS].merge(speckle_df, on=OBJECT_KEYS, how="left")
+assert len(speckle_aligned) == len(debris_df)
+
+speckle_flag_columns = [f"Metadata_cqc_speckly_{ch}" for ch in SPECKLE_CHANNELS]
+for channel, flag_column in zip(SPECKLE_CHANNELS, speckle_flag_columns):
+    score = speckle_aligned[f"speckle_score_{channel}"].to_numpy()
+    debris_df[f"Metadata_CQC_SpeckleScore{channel}"] = score
+    # NaN < cutoff is False: a cell that is too small to score is not flagged
+    debris_df[flag_column] = score < MIN_SPECKLE_SCORE
+speckly = debris_df[speckle_flag_columns].sum(axis=1) >= MIN_SPECKLY_CHANNELS
+debris_df["Metadata_cqc_speckly_channels"] = speckly
+
+already_flagged = debris_df[
+    [
+        *NUCLEUS_OUTLIERS,
+        "Metadata_cqc_debris",
+        "Metadata_cqc_no_or_low_contrast_nucleus",
+    ]
+].any(axis=1)
+print(
+    f"{MIN_SPECKLY_CHANNELS} or more speckly channels: {speckly.sum()} of {len(debris_df)} cells "
+    f"({speckly.mean():.1%}), of which {(speckly & ~already_flagged).sum()} pass every other filter"
+)
+for channel, flag_column in zip(SPECKLE_CHANNELS, speckle_flag_columns):
+    if debris_df[flag_column].mean() > 0.5:
+        print(
+            f"WARNING: {channel} is speckly in {debris_df[flag_column].mean():.0%} of the cells of {patient}"
+        )
+    grey_level = sc_df[f"Cell_{channel}_Intensity_MedianIntensity"].median() / 257
+    if grey_level <= 2:
+        print(
+            f"WARNING: {channel} is almost empty in {patient}: a typical cell has grey level {grey_level:.0f} of 255"
+        )
+debris_df[[*speckle_flag_columns, "Metadata_cqc_speckly_channels"]].agg(["sum", "mean"])
+
+
 # ## Part 3: save the flags
 # ### Single-cell profile
-# The debris flags are added to the flags of part 1. Cells with missing values were not scored, so their debris flag is
+# The flags of part 2 are added to the flags of part 1. Cells with missing values were not scored, so their part 2 flags are
 # False, but `Metadata_cqc_nan_detected` already removes them.
 
-# In[21]:
+# In[ ]:
 
 
-debris_flag_columns = ["Metadata_cqc_debris"] + condition_flag_columns
+part2_flag_columns = [
+    "Metadata_cqc_debris",
+    *condition_flag_columns,
+    "Metadata_cqc_no_or_low_contrast_nucleus",
+    *speckle_flag_columns,
+    "Metadata_cqc_speckly_channels",
+]
 scored_index = sc_profiles_df.index[~sc_profiles_df["Metadata_cqc_nan_detected"]]
 assert len(scored_index) == len(debris_df)
-for col in debris_flag_columns:
+for col in part2_flag_columns:
     sc_profiles_df[col] = (
         pd.Series(debris_df[col].to_numpy(dtype=bool), index=scored_index)
         .reindex(sc_profiles_df.index, fill_value=False)
         .astype(bool)
     )
-cqc_columns = nucleus_flag_columns + debris_flag_columns
+cqc_columns = nucleus_flag_columns + part2_flag_columns
 
 sc_profiles_df.to_parquet(sc_qc_path, index=False)
 
@@ -1140,6 +1435,7 @@ print(
     f"Cells that step 8 removes: {removed.sum()} of {len(removed)} ({removed.mean():.1%})"
 )
 sc_profiles_df[cqc_columns].sum()
+
 
 # ### Copy the flags to the deep-learning profiles
 # QC is not run on the deep-learning features themselves. Each deep-learning row takes the flags of the same object in the
@@ -1199,8 +1495,103 @@ for profile_name in DL_PROFILES:
         target_name=profile_name,
     ).to_parquet(qc_dir / f"{profile_name}_flagged_outliers.parquet", index=False)
 
-# ## Part 4: check the debris cutoffs
-# Figures only. They show the debris filter of part 2, not the nucleus QC of part 1.
+
+# ## Part 4: check the cutoffs of part 2
+# Figures only. They show the filters of part 2, not the nucleus QC of part 1. The nucleus contrast filter is first, then
+# the speckle filter and the debris filter.
+
+# ### Nucleus contrast filter
+# The distribution of the contrast with the cutoff, then crops on either side of the cutoff. DNA is in **grey/white**, AGP
+# in **magenta**, the cell outline in **yellow** and the nucleus outline in **red**. If the flagged crops show real nuclei, lower
+# `MIN_NUCLEUS_CONTRAST`. If the crops just above the cutoff show no nucleus, raise it.
+
+# In[ ]:
+
+
+contrast = debris_df["Metadata_CQC_NucleusContrast"]
+fig, ax = plt.subplots(figsize=(7, 4))
+# the long tail of very bright nuclei goes in the last bin
+ax.hist(contrast.dropna().clip(upper=10), bins=80, color="lightgrey")
+ax.axvline(MIN_NUCLEUS_CONTRAST, color="k", linestyle="--", linewidth=1)
+ax.set_xlabel(
+    "Nucleus DNA contrast with the background around it\n"
+    "(background standard deviations; last bin = 10 or more)"
+)
+ax.set_ylabel("Number of cells")
+ax.set_title(
+    f"{patient}: {low_contrast.sum()} of {len(debris_df)} cells below the cutoff (dashed)"
+)
+fig.tight_layout()
+fig.savefig(figure_dir / "nucleus_contrast.png", dpi=150)
+plt.show()
+
+plot_crop_montage(
+    debris_df.loc[low_contrast],
+    f"No nucleus, or nucleus contrast < {MIN_NUCLEUS_CONTRAST}",
+    info_columns=("Metadata_CQC_NucleusContrast",),
+    save_name="failed_nucleus_contrast",
+)
+plt.show()
+plot_crop_montage(
+    debris_df.loc[contrast[contrast >= MIN_NUCLEUS_CONTRAST].nsmallest(N_CROPS).index],
+    "Nucleus contrast just above the cutoff",
+    info_columns=("Metadata_CQC_NucleusContrast",),
+    sample=False,
+    save_name="passed_nucleus_contrast_borderline",
+)
+plt.show()
+
+
+# ### Speckle filter
+# The distribution of the score of each channel with the cutoff, then single z-slices of the cells closest to the cutoff: four
+# below it (red titles) and four above it. If the flagged cells show real structure, lower `MIN_SPECKLE_SCORE`. If the cells above
+# the cutoff are only noise, raise it.
+
+# In[ ]:
+
+
+fig, axes = plt.subplots(
+    1, len(SPECKLE_CHANNELS), figsize=(4 * len(SPECKLE_CHANNELS), 3.5)
+)
+for ax, channel, flag_column in zip(axes, SPECKLE_CHANNELS, speckle_flag_columns):
+    ax.hist(
+        debris_df[f"Metadata_CQC_SpeckleScore{channel}"].dropna(),
+        bins=np.linspace(-0.2, 1, 61),
+        color="lightgrey",
+    )
+    ax.axvline(MIN_SPECKLE_SCORE, color="k", linestyle="--", linewidth=1)
+    ax.set_title(f"{channel}: {debris_df[flag_column].mean():.0%} of cells speckly")
+    ax.set_xlabel("Speckle score (0 = noise, 1 = structure)")
+axes[0].set_ylabel("Number of cells")
+fig.suptitle(f"{patient}: {speckly.sum()} of {len(debris_df)} cells flagged")
+fig.tight_layout()
+fig.savefig(figure_dir / "speckle_scores.png", dpi=150)
+plt.show()
+
+fig, axes = plt.subplots(
+    len(SPECKLE_CHANNELS), 8, figsize=(18, 2.5 * len(SPECKLE_CHANNELS))
+)
+for ax in axes.flat:
+    ax.axis("off")
+for axes_row, channel in zip(axes, SPECKLE_CHANNELS):
+    score = debris_df[f"Metadata_CQC_SpeckleScore{channel}"]
+    below = score[score < MIN_SPECKLE_SCORE].nlargest(4).index[::-1]
+    above = score[score >= MIN_SPECKLE_SCORE].nsmallest(4).index
+    for ax, row_index in [*zip(axes_row[:4], below), *zip(axes_row[4:], above)]:
+        row = debris_df.loc[row_index]
+        image, mask = largest_slice(row, [channel], pad_xy=10)
+        ax.imshow(crop_utils.normalize_for_display(image[channel]), cmap="gray")
+        ax.contour(mask, levels=[0.5], colors="yellow", linewidths=0.7)
+        ax.set_title(
+            f"{channel} {score[row_index]:.2f}\n{row['Metadata_Experiment_WellFOV']} "
+            f"object {int(row['Metadata_Object_ObjectID'])}",
+            fontsize=8,
+            color="tab:red" if score[row_index] < MIN_SPECKLE_SCORE else "black",
+        )
+fig.tight_layout()
+fig.savefig(figure_dir / "speckle_borderline.png", dpi=150)
+plt.show()
+
 
 # ### Example cells: really good, borderline, really bad
 # Picked by `Metadata_CQC_DebrisMarginZ`, the distance of a cell's worst metric from its cutoff (in z units):
@@ -1251,6 +1642,7 @@ examples_df.join(
     ]
 )
 
+
 # ### Crop montages: how to read them
 # One panel per cell: DNA in **grey/white**, AGP in **magenta**, maximum projection over the cell's z-range.
 # Outlines: **yellow** = this cell's mask, **red** = this cell's own nucleus mask.
@@ -1280,6 +1672,7 @@ if in_notebook:
     )
     plt.show()
 
+
 # ### Every metric against every other metric
 # - **Diagonal**: the distribution of the metric, kept (grey) and debris (red), with the cutoff (dashed).
 # - **Below the diagonal**: one metric against another, with the cutoff of each axis's metric. The shaded
@@ -1291,6 +1684,7 @@ if in_notebook:
 
 plot_metric_pairs(RULE_METRICS, "metric_pairs_cutoff_metrics")
 plt.show()
+
 
 # #### Diagnostic metrics (no cutoff)
 # How the metrics that are *not* cutoffs separate the debris that the cutoffs find.
@@ -1332,6 +1726,7 @@ fig.tight_layout()
 fig.savefig(figure_dir / "diagnostic_metrics.png", dpi=150)
 plt.show()
 
+
 # ### UMAPs coloured by QC result
 # Two embeddings:
 # 1. **Morphology**: every handcrafted feature (standardized, no PCA).
@@ -1364,12 +1759,14 @@ umap_embeddings = {
     ),
 }
 
+
 # In[28]:
 
 
 for name, embedding in umap_embeddings.items():
     plot_umap(embedding, name)
     plt.show()
+
 
 # ### Crops: failed vs passed
 
@@ -1389,6 +1786,7 @@ plot_crop_montage(
 )
 plt.show()
 
+
 # #### Crops: failed by each condition
 # Use these to tune each cutoff. If a condition's crops show real cells, make its z-score more negative.
 
@@ -1407,6 +1805,7 @@ for (name, condition), flag_col in zip(
     )
     plt.show()
 
+
 # #### Crops: borderline cells
 # The 12 cells closest to a cutoff, on either side. Wrong calls here show which way to move the cutoffs.
 
@@ -1424,6 +1823,7 @@ plot_crop_montage(
 )
 plt.show()
 
+
 # ### Optional: 3D view of the example cells
 # Set `SHOW_DEBRIS_3D_VIEWS = True` in an interactive session and forward port 8687.
 # Shows the DNA channel with the **cell** mask overlaid.
@@ -1438,8 +1838,9 @@ if in_notebook and SHOW_DEBRIS_3D_VIEWS:
         compartment="Cell",
     )
 
+
 # ### Save (optional)
-# Writes the single-cell profiles with the `Metadata_CQC_*` metrics and every `Metadata_cqc_debris*` flag
+# Writes the single-cell profiles with the `Metadata_CQC_*` metrics and every part 2 flag
 # to a separate exploration parquet. `sc_flagged_outliers.parquet` has the flags but not the metrics.
 
 # In[33]:

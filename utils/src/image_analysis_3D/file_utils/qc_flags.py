@@ -14,6 +14,10 @@ QC_FILTERS = {
     # any of the four debris conditions: nucleus outside the cell, dim nucleus,
     # tiny nucleus for the cell, little DNA in the nucleus
     "Metadata_cqc_debris": "debris",
+    # no nucleus in the mask, or a nucleus barely brighter (DNA) than the background around it
+    "Metadata_cqc_no_or_low_contrast_nucleus": "no / low-contrast nucleus",
+    # two or more of DNA, ER, AGP and Mito are only noise in the cell
+    "Metadata_cqc_speckly_channels": "speckly channels",
     "Metadata_cqc_nan_detected": "missing values",
 }
 

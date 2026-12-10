@@ -63,7 +63,8 @@ profile_base_dir = bandicoot_check(
     root_dir,
 )
 
-# In[2]:
+
+# In[ ]:
 
 
 # Unlike the other per-patient steps, this script never accepted a
@@ -91,6 +92,9 @@ patient_ids_path = pathlib.Path(f"{profile_base_dir}/data/patient_IDs.txt").reso
 patients = pd.read_csv(patient_ids_path, header=None, names=["patient_id"], dtype=str)[
     "patient_id"
 ].to_list()
+# remove some patients
+patients -= {"NF0037_T1_CQ1"}
+patients -= {"SARCO219_T2"}
 
 all_patients_output_path = pathlib.Path(
     f"{profile_base_dir}/data/{output_subdir}"
@@ -108,6 +112,7 @@ for _subdir in (
 ):
     (all_patients_output_path / _subdir).mkdir(parents=True, exist_ok=True)
 
+
 # In[3]:
 
 
@@ -119,6 +124,7 @@ levels_to_merge_dict = {
     "sammed_nucleocentric_norm": [],
     "nucleocentric_morphem_norm": [],
 }
+
 
 # In[4]:
 
@@ -132,6 +138,7 @@ for patient in patients:
             if level == file.stem:
                 levels_to_merge_dict[level].append(file)
 levels_to_merge_dict
+
 
 # In[5]:
 
@@ -155,6 +162,7 @@ corr_threshold = 0.90  # drop one of any pair with Pearson r >= 0.90
 freq_cut = 0.05  # frequency threshold: most-common / second-most-common value ratio
 # unique_cut (frequency_threshold) and min_variance (variance_threshold) are
 # intentionally left at pycytominer's own defaults (0.01 and 1e-6) -- not overridden.
+
 
 # In[ ]:
 
@@ -181,6 +189,7 @@ consensus_strata = [
     "Metadata_Experiment_ViabilityPercentage",
 ]
 potential_compartments = ["Cell", "Cytoplasm", "Nuclei", "Organoid", "Nucleocentric"]
+
 
 # In[ ]:
 

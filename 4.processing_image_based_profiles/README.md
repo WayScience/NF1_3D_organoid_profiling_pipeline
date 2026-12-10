@@ -107,6 +107,7 @@ flowchart TD
     F --> G[6.annotation.ipynb]
     G --> J[7a.single_cell_qc.ipynb]
     J --> P[7b.qc_summary_all_patients.ipynb]
+    J --> Q[crop_qc_app: manual labels, not used by other steps]
     J --> K[8.normalization.ipynb]
     G --> |organoid profiles, no QC| K
     K --> L[9.feature_selection.ipynb]

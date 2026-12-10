@@ -1,5 +1,12 @@
 #!/bin/bash
 
+# zsh has no mapfile: the patient list would be empty, and no patient would be processed
+if [ -z "${BASH_VERSION:-}" ]; then
+    echo "Run this script with bash, do not source it from zsh: bash merge_features_local.sh" >&2
+    # shellcheck disable=SC2317
+    return 1 2>/dev/null || exit 1
+fi
+
 git_root=$(git rev-parse --show-toplevel)
 
 if [ -d "/scratch/alpine" ]; then
@@ -18,6 +25,10 @@ load_data_file_path="$git_root/4.processing_image_based_profiles/load_data/load_
 patient_ids_file_path="$git_root/data/patient_IDs.txt"
 # read the patient IDs into an array
 mapfile -t patient_array < "$patient_ids_file_path"
+if [ "${#patient_array[@]}" -eq 0 ]; then
+    echo "No patients in $patient_ids_file_path" >&2
+    exit 1
+fi
 # setup the logs dir
 if [ -d "$git_root/4.processing_image_based_profiles/logs/patient_well_fovs/" ]; then
     rm -rf "$git_root/4.processing_image_based_profiles/logs/patient_well_fovs/"
@@ -65,7 +76,10 @@ for patient in "${patient_array[@]}"; do
 done
 
 # QC summary across every patient (needs the 4.qc_profiles of all patients)
-"$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7b.qc_summary_all_patients.py
+"$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/7b.qc_summary_all_patients.py || {
+    echo "The QC summary failed, so the patients are not combined. Check logs/patients/ for errors in 7a." >&2
+    exit 1
+}
 
 # Combine the patients and do a final check and validation
 "$PYTHON_BIN" "$git_root"/4.processing_image_based_profiles/scripts/11.combine_patients.py --image_based_profiles_subparent_name "image_based_profiles"
