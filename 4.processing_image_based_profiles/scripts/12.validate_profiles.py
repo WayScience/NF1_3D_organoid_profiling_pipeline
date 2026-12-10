@@ -22,6 +22,7 @@ profile_base_dir = bandicoot_check(
     pathlib.Path(os.path.expanduser("~/mnt/bandicoot")).resolve(), root_dir
 )
 
+
 # In[2]:
 
 
@@ -45,6 +46,7 @@ else:
 
 threshold = 1e3
 
+
 # In[3]:
 
 
@@ -52,6 +54,7 @@ patient_ids_file_path = pathlib.Path(f"{root_dir}/data/patient_IDs.txt").resolve
     strict=True
 )
 patient_ids = pd.read_csv(patient_ids_file_path, header=None).iloc[:, 0].tolist()
+
 
 # In[4]:
 
@@ -177,6 +180,7 @@ with open(log_path, "w") as log_file:
             )
 
 print(f"\nLog written to: {log_path}")
+
 
 # In[5]:
 
