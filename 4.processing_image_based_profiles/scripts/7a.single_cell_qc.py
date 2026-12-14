@@ -55,7 +55,7 @@
 #
 # The debris figures go to `4.processing_image_based_profiles/figures/debris_filter/{patient}/`.
 
-# In[ ]:
+# In[1]:
 
 
 import hashlib
@@ -77,7 +77,12 @@ from image_analysis_3D.file_utils.notebook_init_utils import (
     bandicoot_check,
     init_notebook,
 )
-from image_analysis_3D.file_utils.qc_flags import QC_FILTERS, check_qc_flags
+from image_analysis_3D.file_utils.qc_flags import (
+    MIN_SPECKLY_CHANNELS,
+    QC_FILTERS,
+    check_qc_flags,
+    check_qc_parts,
+)
 from image_analysis_3D.image_utils.speckle import speckle_score
 from image_analysis_3D.visualization_utils import crop_utils
 from image_analysis_3D.visualization_utils.crop_utils import (
@@ -101,7 +106,7 @@ profile_base_dir = bandicoot_check(
 )
 
 
-# In[ ]:
+# In[2]:
 
 
 if not in_notebook:
@@ -138,7 +143,7 @@ MIN_RING_VOXELS = 50
 # and a cell with at least this many of those channels is flagged. Same values for every patient.
 SPECKLE_CHANNELS = ["DNA", "ER", "AGP", "Mito"]
 MIN_SPECKLE_SCORE = 0.2
-MIN_SPECKLY_CHANNELS = 2
+# MIN_SPECKLY_CHANNELS (2) is in qc_flags.py, so step 8 checks the same rule
 # distance in pixels between the compared pixels
 SPECKLE_LAG = 2
 
@@ -423,7 +428,7 @@ def propagate_cqc(
 # around each object is read from disk. `crop_utils` is shared with 7b.
 # The debris helpers use the tables and cutoffs that part 2 defines.
 
-# In[ ]:
+# In[6]:
 
 
 BBOX_COLUMNS = [
@@ -599,7 +604,7 @@ def label_metric_axis(ax, metric: str, which: str = "x", fontsize: int = 9):
 
 # ### Debris plots
 
-# In[ ]:
+# In[8]:
 
 
 def get_crop(row: pd.Series, pad_xy: int = 30) -> dict:
@@ -913,10 +918,11 @@ sc_profiles_df[nucleus_flag_columns].sum()
 # In[11]:
 
 
-show_nuclei(
-    sc_profiles_df.loc[sc_profiles_df["Metadata_cqc_small_nuclei_outlier"]],
-    ["Nuclei_NoChannel_VolumeSizeShape_Volume"],
-)
+if in_notebook:
+    show_nuclei(
+        sc_profiles_df.loc[sc_profiles_df["Metadata_cqc_small_nuclei_outlier"]],
+        ["Nuclei_NoChannel_VolumeSizeShape_Volume"],
+    )
 
 
 # #### Large nuclei outliers
@@ -924,10 +930,11 @@ show_nuclei(
 # In[12]:
 
 
-show_nuclei(
-    sc_profiles_df.loc[sc_profiles_df["Metadata_cqc_large_nuclei_outlier"]],
-    ["Nuclei_NoChannel_VolumeSizeShape_Volume"],
-)
+if in_notebook:
+    show_nuclei(
+        sc_profiles_df.loc[sc_profiles_df["Metadata_cqc_large_nuclei_outlier"]],
+        ["Nuclei_NoChannel_VolumeSizeShape_Volume"],
+    )
 
 
 # #### High mass displacement outliers
@@ -1017,7 +1024,7 @@ print(f"Voxel size (um): {resolution_um}")
 # The first run reads every FOV's masks and DNA image (slow over the mount). The result is cached per FOV,
 # and a FOV is measured again when its mask or DNA files, object IDs or bounding boxes change.
 
-# In[ ]:
+# In[16]:
 
 
 # cached metrics are reused only for FOVs whose masks, DNA image, object IDs and bounding boxes are unchanged
@@ -1285,7 +1292,7 @@ debris_df.loc[debris_df["Metadata_cqc_debris"], list(NUCLEUS_OUTLIERS)].sum()
 # low too, and a z-score cutoff flags nothing. The value 1.0 was chosen by eye on crops from 12 FOVs of each of
 # NF0014_T1, NF0021_T1, NF0037_T1_CQ1 and SARCO219_T2. Check it in part 4 for each patient.
 
-# In[ ]:
+# In[21]:
 
 
 debris_df["Metadata_CQC_NucleusContrast"] = mask_features_aligned[
@@ -1337,7 +1344,7 @@ debris_df["Metadata_CQC_NucleusContrast"].describe(percentiles=[0.01, 0.05, 0.25
 # almost empty: a median of 2 grey levels or less (the images have 8-bit values times 257). An almost empty channel can
 # pass the speckle score, because the few pixels that are not 0 can be next to each other. No features are changed.
 
-# In[ ]:
+# In[22]:
 
 
 cached_speckle = {}
@@ -1407,7 +1414,7 @@ debris_df[[*speckle_flag_columns, "Metadata_cqc_speckly_channels"]].agg(["sum", 
 # The flags of part 2 are added to the flags of part 1. Cells with missing values were not scored, so their part 2 flags are
 # False, but `Metadata_cqc_nan_detected` already removes them.
 
-# In[ ]:
+# In[23]:
 
 
 part2_flag_columns = [
@@ -1430,6 +1437,7 @@ cqc_columns = nucleus_flag_columns + part2_flag_columns
 sc_profiles_df.to_parquet(sc_qc_path, index=False)
 
 check_qc_flags(sc_profiles_df.columns, sc_qc_path.name)
+check_qc_parts(sc_profiles_df, sc_qc_path.name)
 removed = sc_profiles_df[list(QC_FILTERS)].any(axis=1)
 print(
     f"Cells that step 8 removes: {removed.sum()} of {len(removed)} ({removed.mean():.1%})"
@@ -1479,7 +1487,7 @@ sc_profiles_df[cqc_columns].sum()
 # - Determine whether equivalent QC criteria can be applied to SAM-Med outputs
 #   directly
 
-# In[22]:
+# In[24]:
 
 
 for profile_name in DL_PROFILES:
@@ -1505,41 +1513,44 @@ for profile_name in DL_PROFILES:
 # in **magenta**, the cell outline in **yellow** and the nucleus outline in **red**. If the flagged crops show real nuclei, lower
 # `MIN_NUCLEUS_CONTRAST`. If the crops just above the cutoff show no nucleus, raise it.
 
-# In[ ]:
+# In[25]:
 
 
-contrast = debris_df["Metadata_CQC_NucleusContrast"]
-fig, ax = plt.subplots(figsize=(7, 4))
-# the long tail of very bright nuclei goes in the last bin
-ax.hist(contrast.dropna().clip(upper=10), bins=80, color="lightgrey")
-ax.axvline(MIN_NUCLEUS_CONTRAST, color="k", linestyle="--", linewidth=1)
-ax.set_xlabel(
-    "Nucleus DNA contrast with the background around it\n"
-    "(background standard deviations; last bin = 10 or more)"
-)
-ax.set_ylabel("Number of cells")
-ax.set_title(
-    f"{patient}: {low_contrast.sum()} of {len(debris_df)} cells below the cutoff (dashed)"
-)
-fig.tight_layout()
-fig.savefig(figure_dir / "nucleus_contrast.png", dpi=150)
-plt.show()
+if in_notebook:
+    contrast = debris_df["Metadata_CQC_NucleusContrast"]
+    fig, ax = plt.subplots(figsize=(7, 4))
+    # the long tail of very bright nuclei goes in the last bin
+    ax.hist(contrast.dropna().clip(upper=10), bins=80, color="lightgrey")
+    ax.axvline(MIN_NUCLEUS_CONTRAST, color="k", linestyle="--", linewidth=1)
+    ax.set_xlabel(
+        "Nucleus DNA contrast with the background around it\n"
+        "(background standard deviations; last bin = 10 or more)"
+    )
+    ax.set_ylabel("Number of cells")
+    ax.set_title(
+        f"{patient}: {low_contrast.sum()} of {len(debris_df)} cells below the cutoff (dashed)"
+    )
+    fig.tight_layout()
+    fig.savefig(figure_dir / "nucleus_contrast.png", dpi=150)
+    plt.show()
 
-plot_crop_montage(
-    debris_df.loc[low_contrast],
-    f"No nucleus, or nucleus contrast < {MIN_NUCLEUS_CONTRAST}",
-    info_columns=("Metadata_CQC_NucleusContrast",),
-    save_name="failed_nucleus_contrast",
-)
-plt.show()
-plot_crop_montage(
-    debris_df.loc[contrast[contrast >= MIN_NUCLEUS_CONTRAST].nsmallest(N_CROPS).index],
-    "Nucleus contrast just above the cutoff",
-    info_columns=("Metadata_CQC_NucleusContrast",),
-    sample=False,
-    save_name="passed_nucleus_contrast_borderline",
-)
-plt.show()
+    plot_crop_montage(
+        debris_df.loc[low_contrast],
+        f"No nucleus, or nucleus contrast < {MIN_NUCLEUS_CONTRAST}",
+        info_columns=("Metadata_CQC_NucleusContrast",),
+        save_name="failed_nucleus_contrast",
+    )
+    plt.show()
+    plot_crop_montage(
+        debris_df.loc[
+            contrast[contrast >= MIN_NUCLEUS_CONTRAST].nsmallest(N_CROPS).index
+        ],
+        "Nucleus contrast just above the cutoff",
+        info_columns=("Metadata_CQC_NucleusContrast",),
+        sample=False,
+        save_name="passed_nucleus_contrast_borderline",
+    )
+    plt.show()
 
 
 # ### Speckle filter
@@ -1547,50 +1558,51 @@ plt.show()
 # below it (red titles) and four above it. If the flagged cells show real structure, lower `MIN_SPECKLE_SCORE`. If the cells above
 # the cutoff are only noise, raise it.
 
-# In[ ]:
+# In[26]:
 
 
-fig, axes = plt.subplots(
-    1, len(SPECKLE_CHANNELS), figsize=(4 * len(SPECKLE_CHANNELS), 3.5)
-)
-for ax, channel, flag_column in zip(axes, SPECKLE_CHANNELS, speckle_flag_columns):
-    ax.hist(
-        debris_df[f"Metadata_CQC_SpeckleScore{channel}"].dropna(),
-        bins=np.linspace(-0.2, 1, 61),
-        color="lightgrey",
+if in_notebook:
+    fig, axes = plt.subplots(
+        1, len(SPECKLE_CHANNELS), figsize=(4 * len(SPECKLE_CHANNELS), 3.5)
     )
-    ax.axvline(MIN_SPECKLE_SCORE, color="k", linestyle="--", linewidth=1)
-    ax.set_title(f"{channel}: {debris_df[flag_column].mean():.0%} of cells speckly")
-    ax.set_xlabel("Speckle score (0 = noise, 1 = structure)")
-axes[0].set_ylabel("Number of cells")
-fig.suptitle(f"{patient}: {speckly.sum()} of {len(debris_df)} cells flagged")
-fig.tight_layout()
-fig.savefig(figure_dir / "speckle_scores.png", dpi=150)
-plt.show()
-
-fig, axes = plt.subplots(
-    len(SPECKLE_CHANNELS), 8, figsize=(18, 2.5 * len(SPECKLE_CHANNELS))
-)
-for ax in axes.flat:
-    ax.axis("off")
-for axes_row, channel in zip(axes, SPECKLE_CHANNELS):
-    score = debris_df[f"Metadata_CQC_SpeckleScore{channel}"]
-    below = score[score < MIN_SPECKLE_SCORE].nlargest(4).index[::-1]
-    above = score[score >= MIN_SPECKLE_SCORE].nsmallest(4).index
-    for ax, row_index in [*zip(axes_row[:4], below), *zip(axes_row[4:], above)]:
-        row = debris_df.loc[row_index]
-        image, mask = largest_slice(row, [channel], pad_xy=10)
-        ax.imshow(crop_utils.normalize_for_display(image[channel]), cmap="gray")
-        ax.contour(mask, levels=[0.5], colors="yellow", linewidths=0.7)
-        ax.set_title(
-            f"{channel} {score[row_index]:.2f}\n{row['Metadata_Experiment_WellFOV']} "
-            f"object {int(row['Metadata_Object_ObjectID'])}",
-            fontsize=8,
-            color="tab:red" if score[row_index] < MIN_SPECKLE_SCORE else "black",
+    for ax, channel, flag_column in zip(axes, SPECKLE_CHANNELS, speckle_flag_columns):
+        ax.hist(
+            debris_df[f"Metadata_CQC_SpeckleScore{channel}"].dropna(),
+            bins=np.linspace(-0.2, 1, 61),
+            color="lightgrey",
         )
-fig.tight_layout()
-fig.savefig(figure_dir / "speckle_borderline.png", dpi=150)
-plt.show()
+        ax.axvline(MIN_SPECKLE_SCORE, color="k", linestyle="--", linewidth=1)
+        ax.set_title(f"{channel}: {debris_df[flag_column].mean():.0%} of cells speckly")
+        ax.set_xlabel("Speckle score (0 = noise, 1 = structure)")
+    axes[0].set_ylabel("Number of cells")
+    fig.suptitle(f"{patient}: {speckly.sum()} of {len(debris_df)} cells flagged")
+    fig.tight_layout()
+    fig.savefig(figure_dir / "speckle_scores.png", dpi=150)
+    plt.show()
+
+    fig, axes = plt.subplots(
+        len(SPECKLE_CHANNELS), 8, figsize=(18, 2.5 * len(SPECKLE_CHANNELS))
+    )
+    for ax in axes.flat:
+        ax.axis("off")
+    for axes_row, channel in zip(axes, SPECKLE_CHANNELS):
+        score = debris_df[f"Metadata_CQC_SpeckleScore{channel}"]
+        below = score[score < MIN_SPECKLE_SCORE].nlargest(4).index[::-1]
+        above = score[score >= MIN_SPECKLE_SCORE].nsmallest(4).index
+        for ax, row_index in [*zip(axes_row[:4], below), *zip(axes_row[4:], above)]:
+            row = debris_df.loc[row_index]
+            image, mask = largest_slice(row, [channel], pad_xy=10)
+            ax.imshow(crop_utils.normalize_for_display(image[channel]), cmap="gray")
+            ax.contour(mask, levels=[0.5], colors="yellow", linewidths=0.7)
+            ax.set_title(
+                f"{channel} {score[row_index]:.2f}\n{row['Metadata_Experiment_WellFOV']} "
+                f"object {int(row['Metadata_Object_ObjectID'])}",
+                fontsize=8,
+                color="tab:red" if score[row_index] < MIN_SPECKLE_SCORE else "black",
+            )
+    fig.tight_layout()
+    fig.savefig(figure_dir / "speckle_borderline.png", dpi=150)
+    plt.show()
 
 
 # ### Example cells: really good, borderline, really bad
@@ -1601,7 +1613,7 @@ plt.show()
 #
 # These 12 cells are marked by name on every UMAP and metric plot below.
 
-# In[23]:
+# In[27]:
 
 
 margin = debris_df["Metadata_CQC_DebrisMarginZ"]
@@ -1652,7 +1664,7 @@ examples_df.join(
 # Rows: good (top), borderline (middle), bad (bottom). The frame colour matches the markers in the plots below.
 # Saved as `figures/debris_filter/{patient}/examples_good_middle_bad.png` when this is run as a notebook (not as a script).
 
-# In[24]:
+# In[28]:
 
 
 example_cells = debris_df.loc[examples_df.index]
@@ -1679,52 +1691,54 @@ if in_notebook:
 #   band is the region that metric removes.
 # - The example cells are marked by tag (green = good, orange = borderline, black = bad).
 
-# In[25]:
+# In[29]:
 
 
-plot_metric_pairs(RULE_METRICS, "metric_pairs_cutoff_metrics")
-plt.show()
+if in_notebook:
+    plot_metric_pairs(RULE_METRICS, "metric_pairs_cutoff_metrics")
+    plt.show()
 
 
 # #### Diagnostic metrics (no cutoff)
 # How the metrics that are *not* cutoffs separate the debris that the cutoffs find.
 
-# In[26]:
+# In[30]:
 
 
 diagnostic_metrics = [m for m in CQC_METRICS if m not in RULE_METRICS]
-fig, axes = plt.subplots(
-    1, len(diagnostic_metrics), figsize=(5 * len(diagnostic_metrics), 3.8)
-)
-debris = debris_df["Metadata_cqc_debris"]
-for ax, metric in zip(np.atleast_1d(axes), diagnostic_metrics):
-    x = debris_df[metric]
-    bins = np.linspace(x.min(), x.max(), 60)
-    ax.hist(
-        [x[~debris], x[debris]],
-        bins=bins,
-        stacked=True,
-        color=["lightgrey", "tab:red"],
-        label=["kept", "debris"],
+if in_notebook:
+    fig, axes = plt.subplots(
+        1, len(diagnostic_metrics), figsize=(5 * len(diagnostic_metrics), 3.8)
     )
-    for row_index, example in examples_df.iterrows():
-        ax.axvline(
-            x[row_index],
-            color=EXAMPLE_COLORS[example["group"]],
-            alpha=0.5,
-            linewidth=0.8,
+    debris = debris_df["Metadata_cqc_debris"]
+    for ax, metric in zip(np.atleast_1d(axes), diagnostic_metrics):
+        x = debris_df[metric]
+        bins = np.linspace(x.min(), x.max(), 60)
+        ax.hist(
+            [x[~debris], x[debris]],
+            bins=bins,
+            stacked=True,
+            color=["lightgrey", "tab:red"],
+            label=["kept", "debris"],
         )
-    label_metric_axis(ax, metric, "x")
-    ax.set_ylabel("Number of cells (log scale)", fontsize=9)
-    ax.set_yscale("log")
-np.atleast_1d(axes)[0].legend()
-fig.suptitle(
-    "Metrics that are not cutoffs: grey = kept, red = removed as debris by the cutoffs",
-    fontsize=12,
-)
-fig.tight_layout()
-fig.savefig(figure_dir / "diagnostic_metrics.png", dpi=150)
-plt.show()
+        for row_index, example in examples_df.iterrows():
+            ax.axvline(
+                x[row_index],
+                color=EXAMPLE_COLORS[example["group"]],
+                alpha=0.5,
+                linewidth=0.8,
+            )
+        label_metric_axis(ax, metric, "x")
+        ax.set_ylabel("Number of cells (log scale)", fontsize=9)
+        ax.set_yscale("log")
+    np.atleast_1d(axes)[0].legend()
+    fig.suptitle(
+        "Metrics that are not cutoffs: grey = kept, red = removed as debris by the cutoffs",
+        fontsize=12,
+    )
+    fig.tight_layout()
+    fig.savefig(figure_dir / "diagnostic_metrics.png", dpi=150)
+    plt.show()
 
 
 # ### UMAPs coloured by QC result
@@ -1736,7 +1750,7 @@ plt.show()
 # For each embedding, the first panel is passed vs failed, and the next panels show each condition on its own.
 # The example cells are marked by tag.
 
-# In[27]:
+# In[31]:
 
 
 feature_columns = [
@@ -1760,75 +1774,79 @@ umap_embeddings = {
 }
 
 
-# In[28]:
+# In[32]:
 
 
 for name, embedding in umap_embeddings.items():
-    plot_umap(embedding, name)
-    plt.show()
+    if in_notebook:
+        plot_umap(embedding, name)
+        plt.show()
 
 
 # ### Crops: failed vs passed
 
-# In[29]:
+# In[33]:
 
 
-plot_crop_montage(
-    debris_df.loc[debris_df["Metadata_cqc_debris"]],
-    "QC FAILED (debris)",
-    save_name="qc_failed",
-)
-plt.show()
-plot_crop_montage(
-    debris_df.loc[~debris_df["Metadata_cqc_debris"]],
-    "QC PASSED (kept)",
-    save_name="qc_passed",
-)
-plt.show()
+if in_notebook:
+    plot_crop_montage(
+        debris_df.loc[debris_df["Metadata_cqc_debris"]],
+        "QC FAILED (debris)",
+        save_name="qc_failed",
+    )
+    plt.show()
+    plot_crop_montage(
+        debris_df.loc[~debris_df["Metadata_cqc_debris"]],
+        "QC PASSED (kept)",
+        save_name="qc_passed",
+    )
+    plt.show()
 
 
 # #### Crops: failed by each condition
 # Use these to tune each cutoff. If a condition's crops show real cells, make its z-score more negative.
 
-# In[30]:
+# In[34]:
 
 
 for (name, condition), flag_col in zip(
     DEBRIS_CONDITIONS.items(), condition_flag_columns
 ):
     metric, z = next(iter(condition.items()))
-    plot_crop_montage(
-        debris_df.loc[debris_df[flag_col]],
-        f"{name}: {SHORT[metric]} z < {z}",
-        info_columns=(metric, "Metadata_CQC_DebrisMarginZ"),
-        save_name=f"failed_{name}",
-    )
-    plt.show()
+    if in_notebook:
+        plot_crop_montage(
+            debris_df.loc[debris_df[flag_col]],
+            f"{name}: {SHORT[metric]} z < {z}",
+            info_columns=(metric, "Metadata_CQC_DebrisMarginZ"),
+            save_name=f"failed_{name}",
+        )
+        plt.show()
 
 
 # #### Crops: borderline cells
 # The 12 cells closest to a cutoff, on either side. Wrong calls here show which way to move the cutoffs.
 
-# In[31]:
+# In[35]:
 
 
 borderline = debris_df.loc[margin.abs().nsmallest(N_CROPS).index].sort_values(
     "Metadata_CQC_DebrisMarginZ"
 )
-plot_crop_montage(
-    borderline,
-    "Borderline cells (closest to a cutoff)",
-    sample=False,
-    save_name="borderline",
-)
-plt.show()
+if in_notebook:
+    plot_crop_montage(
+        borderline,
+        "Borderline cells (closest to a cutoff)",
+        sample=False,
+        save_name="borderline",
+    )
+    plt.show()
 
 
 # ### Optional: 3D view of the example cells
 # Set `SHOW_DEBRIS_3D_VIEWS = True` in an interactive session and forward port 8687.
 # Shows the DNA channel with the **cell** mask overlaid.
 
-# In[32]:
+# In[36]:
 
 
 if in_notebook and SHOW_DEBRIS_3D_VIEWS:
@@ -1843,7 +1861,7 @@ if in_notebook and SHOW_DEBRIS_3D_VIEWS:
 # Writes the single-cell profiles with the `Metadata_CQC_*` metrics and every part 2 flag
 # to a separate exploration parquet. `sc_flagged_outliers.parquet` has the flags but not the metrics.
 
-# In[33]:
+# In[37]:
 
 
 if SAVE_DEBRIS_PROFILES:

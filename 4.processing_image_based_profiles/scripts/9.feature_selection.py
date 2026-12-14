@@ -211,7 +211,7 @@ if has_nucleocentric_morphem:
     }
 
 
-# In[5]:
+# In[ ]:
 
 
 # Feature selection operations applied in order:
@@ -235,7 +235,7 @@ feature_select_ops = [
 ]
 na_cutoff = 0.05  # drop features with >5% NaN
 outlier_cutoff = 100  # drop features whose min/max absolute value exceeds this
-corr_threshold = 0.90  # drop one of any pair with Pearson r >= 0.90
+corr_threshold = 0.95  # drop one of any pair with Pearson r >= 0.95
 freq_cut = 0.05  # frequency threshold: most-common / second-most-common value ratio
 # unique_cut (frequency_threshold) and min_variance (variance_threshold) are
 # intentionally left at pycytominer's own defaults (0.01 and 1e-6) -- not overridden.

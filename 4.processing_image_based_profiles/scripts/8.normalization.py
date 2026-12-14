@@ -62,7 +62,11 @@ from image_analysis_3D.file_utils.notebook_init_utils import (
     bandicoot_check,
     init_notebook,
 )
-from image_analysis_3D.file_utils.qc_flags import QC_FILTERS, check_qc_flags
+from image_analysis_3D.file_utils.qc_flags import (
+    QC_FILTERS,
+    check_qc_flags,
+    check_qc_parts,
+)
 from pycytominer import normalize
 
 root_dir, in_notebook = init_notebook()
@@ -116,6 +120,8 @@ def _drop_qc_samples(
         DataFrame with quality control samples dropped
     """
     check_qc_flags(df.columns, "The profile")
+    # the debris and speckly part flags are removed through their umbrella flags
+    check_qc_parts(df, "The profile")
     start_shape = df.shape
     df = df[~df[qc_cols].any(axis=1)]
     end_shape = df.shape
