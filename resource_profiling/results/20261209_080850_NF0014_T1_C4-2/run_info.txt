@@ -1,0 +1,6 @@
+- image set: NF0014_T1 C4-2
+- started: 2026-12-09T08:08:50-07:00
+- host: pine, 32 CPUs, 125 GB RAM, load 8.87 12.57 12.84
+- git: df5bc34
+- threads: OMP_NUM_THREADS=unset, OPENBLAS_NUM_THREADS=unset
+- finished: 2026-12-09T15:13:54-07:00

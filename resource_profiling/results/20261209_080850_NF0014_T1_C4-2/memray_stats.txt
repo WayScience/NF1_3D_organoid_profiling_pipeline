@@ -1,0 +1,46 @@
+
+📏 Total allocations:
+	9253112
+
+📦 Total memory allocated:
+	2.593TB
+
+📈 Peak memory usage:
+	7.762GB
+
+📊 Histogram of allocation size:
+	min: 1.000B
+	----------------------------------------------
+	< 8.000B   :  500305 ▇▇▇▇
+	< 65.000B  : 3906911 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
+	< 531.000B : 2393103 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
+	< 4.305kB  : 1689518 ▇▇▇▇▇▇▇▇▇▇▇
+	< 34.876kB :  113594 ▇
+	< 282.515kB:  216841 ▇▇
+	< 2.288MB  :  228401 ▇▇
+	< 18.538MB :  183027 ▇▇
+	< 150.163MB:   19413 ▇
+	<=1.216GB  :    1999 ▇
+	----------------------------------------------
+	max: 1.216GB
+
+📂 Allocator type distribution:
+	 MALLOC: 9065581
+	 REALLOC: 90565
+	 CALLOC: 59090
+	 MMAP: 37725
+	 POSIX_MEMALIGN: 151
+
+🥇 Top 5 largest allocating locations (by size):
+	- pearsonr:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/scipy/stats/_stats_py.py:4796 -> 282.984GB
+	- _asarray:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/scipy/_lib/_array_api.py:107 -> 282.925GB
+	- norm:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/numpy/linalg/_linalg.py:2820 -> 282.925GB
+	- pearsonr:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/scipy/stats/_stats_py.py:4770 -> 141.484GB
+	- pearsonr:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/scipy/stats/_stats_py.py:4769 -> 141.484GB
+
+🥇 Top 5 largest allocating locations (by number of allocations):
+	- cast:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/pyarrow/compute.py:415 -> 2371733
+	- _from_sequence:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/pandas/core/arrays/string_arrow.py:294 -> 929961
+	- _cast_pointwise_result:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/pandas/core/arrays/string_arrow.py:190 -> 916640
+	- zoom:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/scipy/ndimage/_interpolation.py:892 -> 330956
+	- __getitem__:/home/lippincm/Documents/NF1_3D_organoid_profiling_pipeline/.venv/lib/python3.13/site-packages/pandas/core/arrays/arrow/array.py:1128 -> 330108

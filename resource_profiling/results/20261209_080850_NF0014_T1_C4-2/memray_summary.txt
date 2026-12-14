@@ -1,0 +1,53 @@
+
+⚠  No debug information was found for the Python interpreter  ⚠
+
+Without debug information reports showing native traces may not include file
+names and line numbers. Please use an interpreter built with debug symbols for
+best results. Check https://bloomberg.github.io/memray/native_mode.html for more
+information regarding how memray resolves symbols.
+
+⚠  This capture file is large and may take a long time to process  ⚠
+
+Next time, consider using the `--aggregate` option to `memray run` to reduce the
+size of the file.
+Check https://bloomberg.github.io/memray/run.html#aggregated-capture-files for
+more information.
+
+
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━┳━━━━━━━┳━━━━━━━┓
+┃                                     ┃        ┃ Total ┃       ┃   Own ┃       ┃
+┃                                     ┃ <Total ┃ Memo… ┃   Own ┃ Memo… ┃ Allo… ┃
+┃ Location                            ┃ Memor… ┃     % ┃ Memo… ┃     % ┃ Count ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━╇━━━━━━━╇━━━━━━━┩
+│ cfunction_vectorcall_FASTCALL_KEYW… │ 7.741… │ 99.7… │ 0.00… │ 0.00% │ 84328 │
+│ at <unknown>                        │        │       │       │       │       │
+│ run_path at <frozen runpy>          │ 7.741… │ 99.7… │ 0.00… │ 0.00% │ 84326 │
+│ _run_tracker at                     │ 7.741… │ 99.7… │ 0.00… │ 0.00% │ 84326 │
+│ /home/lippincm/.cache/uv/archive-v… │        │       │       │       │       │
+│ PyEval_EvalCode at <unknown>        │ 7.741… │ 99.7… │ 0.00… │ 0.00% │ 84309 │
+│ builtin_exec at <unknown>           │ 7.741… │ 99.7… │ 0.00… │ 0.00% │ 84309 │
+│ <module> at                         │ 7.741… │ 99.7… │ 0.00… │ 0.00% │ 84308 │
+│ /home/lippincm/Documents/NF1_3D_or… │        │       │       │       │       │
+│ _run_code at <frozen runpy>         │ 7.741… │ 99.7… │ 0.00… │ 0.00% │ 84308 │
+│ _run_module_code at <frozen runpy>  │ 7.741… │ 99.7… │ 0.00… │ 0.00% │ 84308 │
+│ main at                             │ 7.709… │ 99.3… │ 0.00… │ 0.00% │ 64691 │
+│ /home/lippincm/Documents/NF1_3D_or… │        │       │       │       │       │
+│ PyArray_NewFromDescr_int at         │ 6.450… │ 83.1… │ 11.9… │ 0.00% │  1191 │
+│ <unknown>                           │        │       │       │       │       │
+│ extract_compartment_profile at      │ 5.269… │ 67.8… │ 0.00… │ 0.00% │  3240 │
+│ /home/lippincm/Documents/NF1_3D_or… │        │       │       │       │       │
+│ run_timed at                        │ 5.269… │ 67.8… │ 0.00… │ 0.00% │  3175 │
+│ /home/lippincm/Documents/NF1_3D_or… │        │       │       │       │       │
+│ <lambda> at                         │ 5.269… │ 67.8… │ 0.00… │ 0.00% │  3165 │
+│ /home/lippincm/Documents/NF1_3D_or… │        │       │       │       │       │
+│ compute_texture at                  │ 5.201… │ 67.0… │ 0.00… │ 0.00% │   194 │
+│ /home/lippincm/Documents/NF1_3D_or… │        │       │       │       │       │
+│ _PyObject_VectorcallTstate.llvm.13… │ 4.969… │ 64.0… │ 0.00… │ 0.00% │ 83656 │
+│ at <unknown>                        │        │       │       │       │       │
+│ default_malloc at <unknown>         │ 4.930… │ 63.5… │ 4.93… │ 63.5… │   693 │
+│ PyDataMem_UserNEW at <unknown>      │ 4.930… │ 63.5… │ 0.00… │ 0.00% │   693 │
+│ object_vacall.llvm.134160287188301… │ 3.895… │ 50.1… │ 0.00… │ 0.00% │ 81599 │
+│ at <unknown>                        │        │       │       │       │       │
+│ PyObject_CallFunctionObjArgs at     │ 3.713… │ 47.8… │ 0.00… │ 0.00% │   222 │
+│ <unknown>                           │        │       │       │       │       │
+└─────────────────────────────────────┴────────┴───────┴───────┴───────┴───────┘
