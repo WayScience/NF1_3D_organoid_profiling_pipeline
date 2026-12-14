@@ -7,6 +7,19 @@ The default image set is NF0014_T1 `C4-2`.
 it loads all channels and masks, builds the image-asset table and extracts the profile of every compartment.
 It writes no features.
 
+## Input size
+
+The default image set (NF0014_T1 `C4-2`) has these files:
+
+- Shape: (33, 1537, 1540) as (Z, Y, X), for every channel and mask
+- Data type: uint16, uncompressed TIFF
+- File size: ~156 MB per file
+- Total loaded: ~1.25 GB (4 channels and 4 masks)
+
+The number of z-slices varies by image set, and file size scales with it (~4.7 MB per slice).
+For example, NF0014_T1 stacks range from 7 to 65 slices (~33-308 MB per file).
+Compare results between image sets with this in mind.
+
 ## Run
 
 ```bash
