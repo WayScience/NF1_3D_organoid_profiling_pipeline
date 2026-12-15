@@ -266,7 +266,7 @@ def plot_qc_breakdown(counts, title, save_name, min_label_percent=4):
 # Each cell is counted once: it passed, one filter removed it, or more than one filter flagged it.
 # The table below the figure gives the total for each filter, where a cell flagged by two filters counts in both.
 
-# In[5]:
+# In[ ]:
 
 
 filter_counts = (
@@ -275,12 +275,13 @@ filter_counts = (
     .rename_axis(columns=None)
 )
 filter_counts.to_csv(table_dir / "qc_counts_patient_filter.csv")
-plot_qc_breakdown(
-    filter_counts,
-    "QC'd cells by patient and by the filter that removes them",
-    "qc_by_patient",
-)
-plt.show()
+if in_notebook:
+    plot_qc_breakdown(
+        filter_counts,
+        "QC'd cells by patient and by the filter that removes them",
+        "qc_by_patient",
+    )
+    plt.show()
 sc_df.groupby("Metadata_patient")[qc_flag_columns].sum().rename(
     columns=QC_FILTERS
 ).join(qc_counts(["Metadata_patient"]))
@@ -288,12 +289,14 @@ sc_df.groupby("Metadata_patient")[qc_flag_columns].sum().rename(
 
 # ### By treatment (all patients pooled)
 
-# In[6]:
+# In[ ]:
 
 
 treatment_counts = qc_counts(["Metadata_Experiment_Treatment"])
-plot_qc_bars(treatment_counts, "QC'd cells by treatment", "qc_by_treatment")
-plt.show()
+
+if in_notebook:
+    plot_qc_bars(treatment_counts, "QC'd cells by treatment", "qc_by_treatment")
+    plt.show()
 treatment_counts
 
 
@@ -301,7 +304,7 @@ treatment_counts
 # Left: cells that pass QC. Right: percent of cells that pass QC. An empty cell means that patient has no cells for that treatment.
 # NF0016_T1 has no Staurosporine cells because there are no images for its Staurosporine wells (C2, C11, G2, G11).
 
-# In[7]:
+# In[ ]:
 
 
 patient_treatment_counts = qc_counts(
@@ -312,48 +315,52 @@ patient_treatment_counts.to_csv(table_dir / "qc_counts_patient_treatment.csv")
 treatment_order = treatment_counts.sort_values("passed", ascending=False).index
 passed_matrix = patient_treatment_counts["passed"].unstack()[treatment_order]
 percent_matrix = patient_treatment_counts["percent_passed"].unstack()[treatment_order]
-
-fig, axes = plt.subplots(
-    1, 2, figsize=(2 * 0.55 * len(treatment_order) + 4, 0.5 * len(passed_matrix) + 2.5)
-)
-for ax, matrix, cmap, label, fmt in [
-    (axes[0], passed_matrix, "viridis", "Cells passed", "{:.0f}"),
-    (axes[1], percent_matrix, "RdYlBu", "% passed", "{:.0f}"),
-]:
-    image = ax.imshow(
-        matrix.to_numpy(dtype=float),
-        cmap=cmap,
-        aspect="auto",
-        vmin=0 if label == "% passed" else None,
-        vmax=100 if label == "% passed" else None,
+if in_notebook:
+    fig, axes = plt.subplots(
+        1,
+        2,
+        figsize=(2 * 0.55 * len(treatment_order) + 4, 0.5 * len(passed_matrix) + 2.5),
     )
-    ax.set_xticks(range(matrix.shape[1]))
-    ax.set_xticklabels(matrix.columns, rotation=90)
-    ax.set_yticks(range(matrix.shape[0]))
-    ax.set_yticklabels(matrix.index)
-    for (row, col), value in np.ndenumerate(matrix.to_numpy(dtype=float)):
-        if not np.isnan(value):
-            rgba = image.cmap(image.norm(value))
-            text_color = (
-                "black"
-                if 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2] > 0.5
-                else "white"
-            )
-            ax.text(
-                col,
-                row,
-                fmt.format(value),
-                ha="center",
-                va="center",
-                fontsize=6,
-                color=text_color,
-            )
-    fig.colorbar(image, ax=ax, label=label, shrink=0.8)
-    ax.set_title(label)
-fig.suptitle("QC'd cells by patient + treatment")
-fig.tight_layout()
-fig.savefig(figure_dir / "qc_by_patient_treatment.png", dpi=150, bbox_inches="tight")
-plt.show()
+    for ax, matrix, cmap, label, fmt in [
+        (axes[0], passed_matrix, "viridis", "Cells passed", "{:.0f}"),
+        (axes[1], percent_matrix, "RdYlBu", "% passed", "{:.0f}"),
+    ]:
+        image = ax.imshow(
+            matrix.to_numpy(dtype=float),
+            cmap=cmap,
+            aspect="auto",
+            vmin=0 if label == "% passed" else None,
+            vmax=100 if label == "% passed" else None,
+        )
+        ax.set_xticks(range(matrix.shape[1]))
+        ax.set_xticklabels(matrix.columns, rotation=90)
+        ax.set_yticks(range(matrix.shape[0]))
+        ax.set_yticklabels(matrix.index)
+        for (row, col), value in np.ndenumerate(matrix.to_numpy(dtype=float)):
+            if not np.isnan(value):
+                rgba = image.cmap(image.norm(value))
+                text_color = (
+                    "black"
+                    if 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2] > 0.5
+                    else "white"
+                )
+                ax.text(
+                    col,
+                    row,
+                    fmt.format(value),
+                    ha="center",
+                    va="center",
+                    fontsize=6,
+                    color=text_color,
+                )
+        fig.colorbar(image, ax=ax, label=label, shrink=0.8)
+        ax.set_title(label)
+    fig.suptitle("QC'd cells by patient + treatment")
+    fig.tight_layout()
+    fig.savefig(
+        figure_dir / "qc_by_patient_treatment.png", dpi=150, bbox_inches="tight"
+    )
+    plt.show()
 
 
 # ## UMAP on the full feature set
@@ -383,7 +390,7 @@ sc_df[["UMAP1", "UMAP2"]] = cached_umap(
 )
 
 
-# In[9]:
+# In[ ]:
 
 
 def as_labels(values):
@@ -429,99 +436,105 @@ def plot_categorical(ax, df, column, x="UMAP1", y="UMAP2", title=None):
 patients = sorted(sc_df["Metadata_patient"].unique())
 patient_colors = category_colors(patients)
 shuffled = sc_df.sample(frac=1, random_state=RANDOM_STATE)
+if in_notebook:
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6.5))
+    plot_categorical(axes[0], sc_df, "Metadata_patient", title="Coloured by patient")
 
-fig, axes = plt.subplots(1, 2, figsize=(14, 6.5))
-plot_categorical(axes[0], sc_df, "Metadata_patient", title="Coloured by patient")
-
-# one scatter call in shuffled order, so neither group is drawn on top of the other
-passed = shuffled["Metadata_qc_passed"]
-axes[1].scatter(
-    shuffled["UMAP1"],
-    shuffled["UMAP2"],
-    s=2,
-    alpha=0.5,
-    rasterized=True,
-    c=np.where(passed, "tab:blue", "tab:red"),
-)
-for color, label in [
-    ("tab:blue", f"passed ({int(passed.sum())})"),
-    ("tab:red", f"failed ({int((~passed).sum())})"),
-]:
-    axes[1].scatter([], [], s=20, color=color, label=label)
-axes[1].legend()
-axes[1].set_title("Coloured by QC result")
-for ax in axes:
-    ax.set_xticks([])
-    ax.set_yticks([])
-    ax.set_xlabel("UMAP 1")
-    ax.set_ylabel("UMAP 2")
-fig.suptitle(
-    f"UMAP of all patients, full feature set ({features.shape[1]} features, no PCA)"
-)
-fig.tight_layout()
-fig.savefig(
-    figure_dir / "umap_full_features_by_patient.png", dpi=150, bbox_inches="tight"
-)
-plt.show()
+    # one scatter call in shuffled order, so neither group is drawn on top of the other
+    passed = shuffled["Metadata_qc_passed"]
+    axes[1].scatter(
+        shuffled["UMAP1"],
+        shuffled["UMAP2"],
+        s=2,
+        alpha=0.5,
+        rasterized=True,
+        c=np.where(passed, "tab:blue", "tab:red"),
+    )
+    for color, label in [
+        ("tab:blue", f"passed ({int(passed.sum())})"),
+        ("tab:red", f"failed ({int((~passed).sum())})"),
+    ]:
+        axes[1].scatter([], [], s=20, color=color, label=label)
+    axes[1].legend()
+    axes[1].set_title("Coloured by QC result")
+    for ax in axes:
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_xlabel("UMAP 1")
+        ax.set_ylabel("UMAP 2")
+    fig.suptitle(
+        f"UMAP of all patients, full feature set ({features.shape[1]} features, no PCA)"
+    )
+    fig.tight_layout()
+    fig.savefig(
+        figure_dir / "umap_full_features_by_patient.png", dpi=150, bbox_inches="tight"
+    )
+    plt.show()
 
 
 # One panel per patient: that patient's cells in blue (passed QC) or red (failed QC); all other patients in grey.
 
-# In[10]:
+# In[ ]:
 
 
 n_columns = 4
 n_rows = int(np.ceil(len(patients) / n_columns))
-fig, axes = plt.subplots(n_rows, n_columns, figsize=(4 * n_columns, 4 * n_rows))
-for ax, patient in zip(axes.flat, patients):
-    own = sc_df["Metadata_patient"] == patient
-    ax.scatter(
-        sc_df.loc[~own, "UMAP1"],
-        sc_df.loc[~own, "UMAP2"],
-        s=1,
-        color="lightgrey",
-        alpha=0.3,
-        rasterized=True,
+if in_notebook:
+    fig, axes = plt.subplots(n_rows, n_columns, figsize=(4 * n_columns, 4 * n_rows))
+    for ax, patient in zip(axes.flat, patients):
+        own = sc_df["Metadata_patient"] == patient
+        ax.scatter(
+            sc_df.loc[~own, "UMAP1"],
+            sc_df.loc[~own, "UMAP2"],
+            s=1,
+            color="lightgrey",
+            alpha=0.3,
+            rasterized=True,
+        )
+        # one scatter call in shuffled order, so neither group is drawn on top of the other
+        subset = sc_df.loc[own].sample(frac=1, random_state=RANDOM_STATE)
+        ax.scatter(
+            subset["UMAP1"],
+            subset["UMAP2"],
+            s=2,
+            alpha=0.6,
+            rasterized=True,
+            c=np.where(subset["Metadata_qc_passed"], "tab:blue", "tab:red"),
+        )
+        n_passed = int(subset["Metadata_qc_passed"].sum())
+        ax.set_title(
+            f"{patient}: {n_passed} of {len(subset)} passed ({n_passed / len(subset):.0%})",
+            fontsize=9,
+        )
+    for ax in axes.flat:
+        ax.set_xticks([])
+        ax.set_yticks([])
+    fig.legend(
+        handles=[
+            plt.Line2D(
+                [], [], marker="o", linestyle="", color="tab:blue", label="passed QC"
+            ),
+            plt.Line2D(
+                [], [], marker="o", linestyle="", color="tab:red", label="failed QC"
+            ),
+            plt.Line2D(
+                [],
+                [],
+                marker="o",
+                linestyle="",
+                color="lightgrey",
+                label="other patients",
+            ),
+        ],
+        loc="upper center",
+        ncol=3,
+        bbox_to_anchor=(0.5, 1.02),
     )
-    # one scatter call in shuffled order, so neither group is drawn on top of the other
-    subset = sc_df.loc[own].sample(frac=1, random_state=RANDOM_STATE)
-    ax.scatter(
-        subset["UMAP1"],
-        subset["UMAP2"],
-        s=2,
-        alpha=0.6,
-        rasterized=True,
-        c=np.where(subset["Metadata_qc_passed"], "tab:blue", "tab:red"),
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    fig.savefig(
+        figure_dir / "umap_full_features_per_patient.png", dpi=150, bbox_inches="tight"
     )
-    n_passed = int(subset["Metadata_qc_passed"].sum())
-    ax.set_title(
-        f"{patient}: {n_passed} of {len(subset)} passed ({n_passed / len(subset):.0%})",
-        fontsize=9,
-    )
-for ax in axes.flat:
-    ax.set_xticks([])
-    ax.set_yticks([])
-fig.legend(
-    handles=[
-        plt.Line2D(
-            [], [], marker="o", linestyle="", color="tab:blue", label="passed QC"
-        ),
-        plt.Line2D(
-            [], [], marker="o", linestyle="", color="tab:red", label="failed QC"
-        ),
-        plt.Line2D(
-            [], [], marker="o", linestyle="", color="lightgrey", label="other patients"
-        ),
-    ],
-    loc="upper center",
-    ncol=3,
-    bbox_to_anchor=(0.5, 1.02),
-)
-fig.tight_layout(rect=(0, 0, 1, 0.97))
-fig.savefig(
-    figure_dir / "umap_full_features_per_patient.png", dpi=150, bbox_inches="tight"
-)
-plt.show()
+    plt.show()
 
 
 # ## UMAP of the cells that pass QC
@@ -547,7 +560,7 @@ passed_df[["UMAP1", "UMAP2"]] = cached_umap(
 )
 
 
-# In[12]:
+# In[ ]:
 
 
 color_columns = {
@@ -556,54 +569,56 @@ color_columns = {
     "Metadata_Biology_TumorType": "Tumor type",
     "Metadata_Experiment_PlateID": "Plate",
 }
-fig, axes = plt.subplots(2, 2, figsize=(17, 13))
-for ax, (column, title) in zip(axes.flat, color_columns.items()):
-    plot_categorical(ax, passed_df, column, title=title)
-fig.suptitle(
-    f"UMAP of cells that pass QC ({len(passed_df)} cells, {passed_features.shape[1]} features, no PCA)"
-)
-fig.tight_layout()
-fig.savefig(figure_dir / "umap_passed_cells.png", dpi=150, bbox_inches="tight")
-plt.show()
+if in_notebook:
+    fig, axes = plt.subplots(2, 2, figsize=(17, 13))
+    for ax, (column, title) in zip(axes.flat, color_columns.items()):
+        plot_categorical(ax, passed_df, column, title=title)
+    fig.suptitle(
+        f"UMAP of cells that pass QC ({len(passed_df)} cells, {passed_features.shape[1]} features, no PCA)"
+    )
+    fig.tight_layout()
+    fig.savefig(figure_dir / "umap_passed_cells.png", dpi=150, bbox_inches="tight")
+    plt.show()
 
 
-# In[13]:
+# In[ ]:
 
 
 n_columns = 4
 n_rows = int(np.ceil(len(patients) / n_columns))
-fig, axes = plt.subplots(n_rows, n_columns, figsize=(4 * n_columns, 4 * n_rows))
-for ax, patient in zip(axes.flat, patients):
-    own = passed_df["Metadata_patient"] == patient
-    ax.scatter(
-        passed_df.loc[~own, "UMAP1"],
-        passed_df.loc[~own, "UMAP2"],
-        s=1,
-        color="lightgrey",
-        alpha=0.3,
-        rasterized=True,
+if in_notebook:
+    fig, axes = plt.subplots(n_rows, n_columns, figsize=(4 * n_columns, 4 * n_rows))
+    for ax, patient in zip(axes.flat, patients):
+        own = passed_df["Metadata_patient"] == patient
+        ax.scatter(
+            passed_df.loc[~own, "UMAP1"],
+            passed_df.loc[~own, "UMAP2"],
+            s=1,
+            color="lightgrey",
+            alpha=0.3,
+            rasterized=True,
+        )
+        ax.scatter(
+            passed_df.loc[own, "UMAP1"],
+            passed_df.loc[own, "UMAP2"],
+            s=2,
+            alpha=0.6,
+            color="tab:blue",
+            rasterized=True,
+        )
+        ax.set_title(f"{patient} ({int(own.sum())} passing cells)", fontsize=9)
+    for ax in axes.flat:
+        ax.set_xticks([])
+        ax.set_yticks([])
+    fig.suptitle(
+        "Cells that pass QC: each panel's patient in blue, all other patients in grey",
+        y=1.01,
     )
-    ax.scatter(
-        passed_df.loc[own, "UMAP1"],
-        passed_df.loc[own, "UMAP2"],
-        s=2,
-        alpha=0.6,
-        color="tab:blue",
-        rasterized=True,
+    fig.tight_layout()
+    fig.savefig(
+        figure_dir / "umap_passed_cells_per_patient.png", dpi=150, bbox_inches="tight"
     )
-    ax.set_title(f"{patient} ({int(own.sum())} passing cells)", fontsize=9)
-for ax in axes.flat:
-    ax.set_xticks([])
-    ax.set_yticks([])
-fig.suptitle(
-    "Cells that pass QC: each panel's patient in blue, all other patients in grey",
-    y=1.01,
-)
-fig.tight_layout()
-fig.savefig(
-    figure_dir / "umap_passed_cells_per_patient.png", dpi=150, bbox_inches="tight"
-)
-plt.show()
+    plt.show()
 
 
 # ## Crops of cells that pass and fail QC

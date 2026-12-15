@@ -64,7 +64,7 @@ profile_base_dir = bandicoot_check(
 )
 
 
-# In[ ]:
+# In[2]:
 
 
 # Unlike the other per-patient steps, this script never accepted a
@@ -92,9 +92,8 @@ patient_ids_path = pathlib.Path(f"{profile_base_dir}/data/patient_IDs.txt").reso
 patients = pd.read_csv(patient_ids_path, header=None, names=["patient_id"], dtype=str)[
     "patient_id"
 ].to_list()
-# remove some patients
-patients -= {"NF0037_T1_CQ1"}
-patients -= {"SARCO219_T2"}
+# remove some patients from list of patients to process, for testing purposes
+patients = [p for p in patients if p not in ("NF0037_T1_CQ1")]
 
 all_patients_output_path = pathlib.Path(
     f"{profile_base_dir}/data/{output_subdir}"
@@ -177,7 +176,9 @@ aggregate_strata = [
     "Metadata_Experiment_Treatment",
     "Metadata_Experiment_Unit",
     "Metadata_Experiment_ViabilityPercentage",
+    "Metadata_Biology_TumorType",
 ]
+# Consensus strata: one row per (patient, treatment) combination.
 consensus_strata = [
     "Metadata_Biology_PatientTumor",
     "Metadata_Experiment_Treatment",
@@ -187,11 +188,12 @@ consensus_strata = [
     "Metadata_Experiment_TherapeuticCategories",
     "Metadata_Experiment_Unit",
     "Metadata_Experiment_ViabilityPercentage",
+    "Metadata_Biology_TumorType",
 ]
 potential_compartments = ["Cell", "Cytoplasm", "Nuclei", "Organoid", "Nucleocentric"]
 
 
-# In[ ]:
+# In[7]:
 
 
 for profile_type, files in levels_to_merge_dict.items():

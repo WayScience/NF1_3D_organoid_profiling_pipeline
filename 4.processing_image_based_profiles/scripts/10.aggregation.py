@@ -139,7 +139,7 @@ for profile_name in optional_profile_names:
 #    grouped by `PatientTumor x Treatment`. Collapses replicates for treatment-level
 #    comparisons.
 
-# In[4]:
+# In[ ]:
 
 
 # Well-level strata: one row per (patient, well) combination. Kept identical
@@ -154,6 +154,7 @@ aggregate_strata = [
     "Metadata_Experiment_Treatment",
     "Metadata_Experiment_Unit",
     "Metadata_Experiment_ViabilityPercentage",
+    "Metadata_Biology_TumorType",
 ]
 # Consensus strata: one row per (patient, treatment) combination.
 consensus_strata = [
@@ -165,6 +166,7 @@ consensus_strata = [
     "Metadata_Experiment_TherapeuticCategories",
     "Metadata_Experiment_Unit",
     "Metadata_Experiment_ViabilityPercentage",
+    "Metadata_Biology_TumorType",
 ]
 
 
