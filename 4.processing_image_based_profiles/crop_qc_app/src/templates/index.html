@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Single-cell crop QC</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script src="/plotly.js" defer></script>
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Single-cell crop QC</h1>
+      <label>Annotator <input id="annotator" placeholder="your name" /></label>
+      <span id="progress"></span>
+    </header>
+    <div id="warnings" role="status"></div>
+    <section id="filters">
+      <label
+        >Patient
+        <select id="f-patient"></select
+      ></label>
+      <label
+        >Treatment
+        <select id="f-treatment"></select
+      ></label>
+      <label
+        >Tumor type
+        <select id="f-tumor_type"></select
+      ></label>
+      <label
+        >Automatic QC
+        <select id="f-qc"></select
+      ></label>
+      <label
+        >Manual label
+        <select id="f-label">
+          <option value="">all</option>
+          <option>unlabeled</option>
+          <option>pass</option>
+          <option>fail</option>
+          <option>unsure</option>
+        </select></label
+      >
+      <label
+        >Order
+        <select id="order">
+          <option value="fov">by FOV (fast)</option>
+          <option value="random">random</option>
+        </select></label
+      >
+      <label
+        ><input type="checkbox" id="blind" /> Hide automatic QC result</label
+      >
+    </section>
+    <main>
+      <section id="plot-panel">
+        <div class="row">
+          <label
+            >Embedding of
+            <select id="embedding-set">
+              <option value="">
+                all cells (passed and failed), 7a features
+              </option>
+            </select></label
+          >
+          <label
+            >Plot
+            <select id="embedding">
+              <option value="umap">UMAP</option>
+              <option value="pca">PCA</option>
+            </select></label
+          >
+          <label
+            >Color by
+            <select id="color">
+              <option value="qc">automatic QC</option>
+              <option value="patient">patient</option>
+              <option value="treatment">treatment</option>
+              <option value="tumor_type">tumor type</option>
+              <option value="label">manual label</option>
+            </select></label
+          >
+          <label
+            >Drag
+            <select id="dragmode">
+              <option value="pan">pan</option>
+              <option value="lasso">lasso (select a cluster)</option>
+            </select></label
+          >
+          <span id="n-shown"></span>
+        </div>
+        <div id="plot"></div>
+        <div id="selection" hidden>
+          <div class="row">
+            <span id="sel-count"></span>
+            <button id="sel-sample" title="R">New random sample (R)</button>
+            <button id="sel-review">Review only these</button>
+            <button id="sel-clear" title="Esc, or double-click the plot">
+              Remove lasso (Esc)
+            </button>
+          </div>
+          <div id="gallery"></div>
+        </div>
+      </section>
+      <section id="crop-panel">
+        <div class="row">
+          <button id="prev" title="Left arrow">← Previous</button>
+          <span id="position"></span>
+          <button id="next" title="Right arrow">Next →</button>
+          <label
+            ><input type="checkbox" id="outlines" checked /> Outlines (O)</label
+          >
+          <label><input type="checkbox" id="show-fov" /> Whole FOV (W)</label>
+        </div>
+        <div id="cell-info">Click a point in the plot to open its crop.</div>
+        <div id="message" role="status"></div>
+        <div id="images" hidden>
+          <figure class="large">
+            <div class="image">
+              <img id="img-composite" alt="DNA and AGP" /><img
+                class="outline"
+                alt=""
+              />
+            </div>
+            <figcaption>
+              DNA grey, AGP magenta; cell yellow, nucleus red
+            </figcaption>
+          </figure>
+          <figure>
+            <div class="image">
+              <img id="img-dna" alt="DNA" /><img class="outline" alt="" />
+            </div>
+            <figcaption id="cap-dna"></figcaption>
+          </figure>
+          <figure>
+            <div class="image">
+              <img id="img-agp" alt="AGP" /><img class="outline" alt="" />
+            </div>
+            <figcaption id="cap-agp"></figcaption>
+          </figure>
+        </div>
+        <figure id="fov" hidden>
+          <div class="fov-image">
+            <img id="img-fov" alt="Max projection of the whole FOV" />
+            <svg id="fov-boxes" preserveAspectRatio="none"></svg>
+          </div>
+          <figcaption id="cap-fov"></figcaption>
+        </figure>
+        <input id="note" placeholder="Note (optional, saved with the label)" />
+        <div class="row" id="label-buttons">
+          <button data-label="pass">✓ Pass (P)</button>
+          <button data-label="fail">✗ Fail (F)</button>
+          <button data-label="unsure">? Unsure (U)</button>
+          <button data-label="">Clear label</button>
+        </div>
+        <table id="agreement">
+          <caption>
+            Your labels and automatic QC
+          </caption>
+          <thead>
+            <tr>
+              <th></th>
+              <th>pass</th>
+              <th>fail</th>
+              <th>unsure</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+    </main>
+  </body>
+</html>

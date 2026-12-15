@@ -138,6 +138,12 @@ profile_prep_for_sage/data_for_sage/*
 4.processing_image_based_profiles/notebooks/runinfo/*
 4.processing_image_based_profiles/results/*
 4.processing_image_based_profiles/scripts/runinfo/*
+4.processing_image_based_profiles/data/qc_summary/
+4.processing_image_based_profiles/data/crop_qc/cache/
+4.processing_image_based_profiles/data/embeddings/
+4.processing_image_based_profiles/data/crop_cache/
+4.processing_image_based_profiles/data/debris_labels/
+4.processing_image_based_profiles/figures/debris_filter/
 
 # ============================================================================
 # Module 5 & 7: Technical Analysis

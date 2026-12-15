@@ -35,6 +35,9 @@
 #   `Metadata_Object_*`, `Metadata_Location_*`, `Metadata_Neighbors_*`, `Metadata_Microscopy_*`.
 # - Location and neighbor features are promoted to `Metadata_*` so they are excluded from
 #   normalization and feature selection in downstream steps.
+# - Some FOV folders have a wrong well in their name. `correct_fov_metadata` corrects the well metadata
+#   here, and the folders on disk keep their name. Currently this is one FOV: NF0018_T6 `E-3` is assumed
+#   to be `E5-3` (see `image_analysis_3D/file_utils/fov_corrections.py`).
 
 # In[1]:
 
@@ -44,6 +47,7 @@ import pathlib
 
 import pandas as pd
 from image_analysis_3D.file_utils.arg_parsing_utils import parse_args
+from image_analysis_3D.file_utils.fov_corrections import correct_fov_metadata
 from image_analysis_3D.file_utils.notebook_init_utils import (
     bandicoot_check,
     init_notebook,
@@ -56,6 +60,7 @@ profile_base_dir = bandicoot_check(
     root_dir,
 )
 
+
 # In[2]:
 
 
@@ -67,6 +72,7 @@ if not in_notebook:
 else:
     patient = "NF0014_T1"
     image_based_profiles_subparent_name = "image_based_profiles"
+
 
 # ## Combine the metadata into a single annotation file
 
@@ -210,6 +216,7 @@ else:
         annotation_df["Metadata_Biology_PatientTumor"] == patient
     ]
 
+
 # ## Pathing
 
 # In[4]:
@@ -253,6 +260,7 @@ sammed_annotated_organoid_profiles_path = pathlib.Path(
 
 organoid_annotated_output_path.parent.mkdir(parents=True, exist_ok=True)
 
+
 # In[5]:
 
 
@@ -262,6 +270,14 @@ organoid_merged = pd.read_parquet(organoid_merged_path)
 sc_sammed_merged = pd.read_parquet(sc_sammed_merged_path)
 organoid_sammed_merged = pd.read_parquet(organoid_sammed_merged_path)
 nucleocentric_merged = pd.read_parquet(nucleocentric_merged_path)
+
+# correct the FOVs whose folder name has a wrong well
+sc_merged = correct_fov_metadata(sc_merged, patient)
+organoid_merged = correct_fov_metadata(organoid_merged, patient)
+sc_sammed_merged = correct_fov_metadata(sc_sammed_merged, patient)
+organoid_sammed_merged = correct_fov_metadata(organoid_sammed_merged, patient)
+nucleocentric_merged = correct_fov_metadata(nucleocentric_merged, patient)
+
 
 # In[6]:
 
@@ -284,6 +300,7 @@ organoid_sammed_merged["Well"] = (
     organoid_sammed_merged["image_set"].str.split("-").str[0]
 )
 nucleocentric_merged["Well"] = nucleocentric_merged["image_set"].str.split("-").str[0]
+
 
 # In[7]:
 
@@ -348,6 +365,7 @@ nucleocentric_merged.drop(
     inplace=True,
 )
 
+
 # ### Get single cell counts per well and organoid counts per well
 
 # In[8]:
@@ -369,6 +387,7 @@ nucleocentric_merged["Metadata_WellNucleocentricCount"] = nucleocentric_merged.g
     "Well"
 )["image_set"].transform("count")
 
+
 # In[9]:
 
 
@@ -384,6 +403,7 @@ organoid_merged.rename(columns=column_rename_mapping, inplace=True)
 sc_sammed_merged.rename(columns=column_rename_mapping, inplace=True)
 organoid_sammed_merged.rename(columns=column_rename_mapping, inplace=True)
 nucleocentric_merged.rename(columns=column_rename_mapping, inplace=True)
+
 
 # In[10]:
 
@@ -461,6 +481,7 @@ _ = [
     for feature in sc_location_features
 ]
 
+
 # In[11]:
 
 
@@ -473,6 +494,7 @@ _ = [
     )
     for feature in sc_neighbors_features
 ]
+
 
 # In[12]:
 
@@ -584,6 +606,7 @@ nucleocentric_merged = nucleocentric_merged.rename(
     organoid_sammed_merged["Metadata_ZResolutionUm"],
     nucleocentric_merged["Metadata_ZResolutionUm"],
 ) = (1.0, 1.0, 1.0, 1.0, 1.0)
+
 
 # In[13]:
 
@@ -730,6 +753,7 @@ organoid_sammed_merged = organoid_sammed_merged.loc[
 ]
 sc_sammed_merged = sc_sammed_merged.loc[:, ~sc_sammed_merged.columns.duplicated()]
 
+
 # In[14]:
 
 
@@ -758,6 +782,7 @@ nucleocentric_morphem_annotated = nucleocentric_merged[
     nucleocentric_metadata_columns + nucleocentric_morphem_columns
 ]
 
+
 # In[15]:
 
 
@@ -772,6 +797,7 @@ nucleocentric_morphem_annotated["Metadata_Experiment_WellFOV"].replace(
     "_", "-", inplace=True
 )
 
+
 # In[16]:
 
 
@@ -784,6 +810,7 @@ organoid_merged.drop(
     columns=[col for col in organoid_merged.columns if column_substring in col],
     inplace=True,
 )
+
 
 # In[17]:
 
@@ -802,6 +829,7 @@ if "well_fov" in nucleocentric_sammed_annotated.columns:
 if "well_fov" in nucleocentric_morphem_annotated.columns:
     nucleocentric_morphem_annotated.drop(columns=["well_fov"], inplace=True)
 
+
 # In[18]:
 
 
@@ -816,6 +844,7 @@ nucleocentric_sammed_annotated.to_parquet(
 nucleocentric_morphem_annotated.to_parquet(
     nucleocentric_annotated_morphem_output_path, index=False
 )
+
 
 # In[19]:
 

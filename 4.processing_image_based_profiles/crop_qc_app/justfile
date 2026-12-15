@@ -1,0 +1,26 @@
+# List the recipes
+default:
+    @just --list
+
+# Start the crop QC app, e.g. `just crop-qc --port 5051 --no-browser`
+crop-qc *args:
+    ./launch_crop_qc_app.sh {{ args }}
+
+# Read the profiles again (after 7a), then start the app. `--refit` also fits the UMAP and PCA again
+crop-qc-refresh *args:
+    ./launch_crop_qc_app.sh --refresh {{ args }}
+
+# Save every crop ahead of time (hours; can be stopped and started again), e.g. `just crop-qc-precompute --workers 8`
+crop-qc-precompute *args:
+    uv run --no-project --python 3.12 --with-requirements requirements.txt python -u src/precompute_crops.py {{ args }}
+
+# Pack the saved crops and whole-FOV images into images.zarr with a DuckDB index (`--remove-files` deletes the packed files)
+crop-qc-pack *args:
+    uv run --no-project --python 3.12 --with-requirements requirements.txt python -u src/image_db.py {{ args }}
+
+# Test the crop QC app
+crop-qc-test:
+    uv run --no-project --python 3.12 --with-requirements requirements.txt --with pytest pytest tests
+
+# Test, make the table again, then start the app (the app runs until Ctrl+C, so it is last)
+all: crop-qc-test crop-qc-refresh

@@ -80,6 +80,7 @@ profile_base_dir = bandicoot_check(
 # mounted. Removed so bandicoot_check()'s own bandicoot-first behavior
 # takes effect.
 
+
 # In[2]:
 
 
@@ -91,6 +92,7 @@ if not in_notebook:
 else:
     patient = "NF0037_T1_CQ1"
     image_based_profiles_subparent_name = "image_based_profiles"
+
 
 # In[3]:
 
@@ -126,6 +128,7 @@ for profile_name in optional_profile_names:
     else:
         print(f"Skipping {profile_name}: {fs_path} does not exist.")
 
+
 # ## Aggregate the profiles
 #
 # For each profile type, both the normalized and feature-selected input are
@@ -136,7 +139,7 @@ for profile_name in optional_profile_names:
 #    grouped by `PatientTumor x Treatment`. Collapses replicates for treatment-level
 #    comparisons.
 
-# In[4]:
+# In[ ]:
 
 
 # Well-level strata: one row per (patient, well) combination. Kept identical
@@ -151,6 +154,7 @@ aggregate_strata = [
     "Metadata_Experiment_Treatment",
     "Metadata_Experiment_Unit",
     "Metadata_Experiment_ViabilityPercentage",
+    "Metadata_Biology_TumorType",
 ]
 # Consensus strata: one row per (patient, treatment) combination.
 consensus_strata = [
@@ -162,7 +166,9 @@ consensus_strata = [
     "Metadata_Experiment_TherapeuticCategories",
     "Metadata_Experiment_Unit",
     "Metadata_Experiment_ViabilityPercentage",
+    "Metadata_Biology_TumorType",
 ]
+
 
 # In[6]:
 
@@ -211,5 +217,6 @@ for profile_name in profile_names:
         print(
             f"  consensus_from_{source_name} aggregated. Shape: {pd.read_parquet(consensus_path).shape}"
         )
+
 
 # In[ ]:

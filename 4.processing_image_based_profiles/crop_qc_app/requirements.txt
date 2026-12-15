@@ -1,0 +1,13 @@
+duckdb>=1.1
+flask>=3.0
+matplotlib>=3.10
+numpy>=2.0
+pandas>=2.2
+pillow>=10.1
+plotly>=6.0
+pyarrow>=17.0
+scikit-learn>=1.5
+scipy>=1.14
+tifffile>=2024.8.30
+umap-learn>=0.5.7
+zarr>=3.0

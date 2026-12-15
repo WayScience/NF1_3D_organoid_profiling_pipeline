@@ -22,6 +22,7 @@ profile_base_dir = bandicoot_check(
     pathlib.Path(os.path.expanduser("~/mnt/bandicoot")).resolve(), root_dir
 )
 
+
 # In[2]:
 
 
@@ -45,6 +46,7 @@ else:
 
 threshold = 1e3
 
+
 # In[3]:
 
 
@@ -52,6 +54,7 @@ patient_ids_file_path = pathlib.Path(f"{root_dir}/data/patient_IDs.txt").resolve
     strict=True
 )
 patient_ids = pd.read_csv(patient_ids_file_path, header=None).iloc[:, 0].tolist()
+
 
 # In[4]:
 
@@ -122,14 +125,22 @@ with open(log_path, "w") as log_file:
             "organoid_sammed_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/6.feature_selected_profiles/sammed_organoid_fs.parquet",
             "nucleocentric_sammed_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/6.feature_selected_profiles/sammed_nucleocentric_fs.parquet",
             "nucleocentric_morphem_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/6.feature_selected_profiles/nucleocentric_morphem_fs.parquet",
-            "sc_sammed_agg_well": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_sc_agg_well_level.parquet",
-            "organoid_sammed_agg_well": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_organoid_agg_well_level.parquet",
-            "nucleocentric_sammed_agg_well": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_nucleocentric_agg_well_level.parquet",
-            "nucleocentric_morphem_agg_well": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/nucleocentric_morphem_agg_well_level.parquet",
-            "sc_sammed_agg_treatment": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_sc_consensus.parquet",
-            "organoid_sammed_agg_treatment": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_organoid_consensus.parquet",
-            "nucleocentric_sammed_agg_treatment": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_nucleocentric_consensus.parquet",
-            "nucleocentric_morphem_agg_treatment": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/nucleocentric_morphem_consensus.parquet",
+            "sc_sammed_agg_well_from_norm": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_sc_agg_from_norm.parquet",
+            "sc_sammed_agg_well_from_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_sc_agg_from_fs.parquet",
+            "organoid_sammed_agg_well_from_norm": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_organoid_agg_from_norm.parquet",
+            "organoid_sammed_agg_well_from_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_organoid_agg_from_fs.parquet",
+            "nucleocentric_sammed_agg_well_from_norm": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_nucleocentric_agg_from_norm.parquet",
+            "nucleocentric_sammed_agg_well_from_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/sammed_nucleocentric_agg_from_fs.parquet",
+            "nucleocentric_morphem_agg_well_from_norm": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/nucleocentric_morphem_agg_from_norm.parquet",
+            "nucleocentric_morphem_agg_well_from_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/7.aggregated_profiles/nucleocentric_morphem_agg_from_fs.parquet",
+            "sc_sammed_agg_treatment_from_norm": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_sc_consensus_from_norm.parquet",
+            "sc_sammed_agg_treatment_from_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_sc_consensus_from_fs.parquet",
+            "organoid_sammed_agg_treatment_from_norm": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_organoid_consensus_from_norm.parquet",
+            "organoid_sammed_agg_treatment_from_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_organoid_consensus_from_fs.parquet",
+            "nucleocentric_sammed_agg_treatment_from_norm": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_nucleocentric_consensus_from_norm.parquet",
+            "nucleocentric_sammed_agg_treatment_from_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/sammed_nucleocentric_consensus_from_fs.parquet",
+            "nucleocentric_morphem_agg_treatment_from_norm": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/nucleocentric_morphem_consensus_from_norm.parquet",
+            "nucleocentric_morphem_agg_treatment_from_fs": f"{profile_base_dir}/data/{patient}/{image_based_profiles_subparent_name}/8.consensus_profiles/nucleocentric_morphem_consensus_from_fs.parquet",
         }
 
         log(f"\n{'=' * 60}", log_file)
@@ -177,6 +188,7 @@ with open(log_path, "w") as log_file:
             )
 
 print(f"\nLog written to: {log_path}")
+
 
 # In[5]:
 

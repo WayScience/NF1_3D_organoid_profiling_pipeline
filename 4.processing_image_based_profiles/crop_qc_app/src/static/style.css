@@ -1,0 +1,212 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  color: #1c1c1c;
+  background: #f4f4f3;
+}
+header,
+#filters,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+header {
+  padding: 8px 16px;
+  background: #fff;
+  border-bottom: 1px solid #ddd;
+}
+h1 {
+  font-size: 17px;
+  margin: 0;
+}
+#filters {
+  padding: 8px 16px;
+}
+#warnings {
+  white-space: pre-line;
+}
+#warnings:not(:empty) {
+  padding: 8px 16px;
+  background: #fff3cd;
+}
+select,
+input,
+button {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid #aaa;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+}
+select {
+  max-width: 190px;
+}
+#embedding-set {
+  max-width: 460px;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(380px, 1fr);
+  gap: 12px;
+  padding: 0 16px 16px;
+  align-items: start;
+}
+main > section {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 12px;
+}
+#plot {
+  height: calc(100vh - 260px);
+  min-height: 420px;
+}
+#cell-info {
+  margin: 10px 0 4px;
+  min-height: 40px;
+}
+#message {
+  min-height: 20px;
+  color: #555;
+}
+#message.error {
+  color: #b00020;
+  font-weight: 600;
+}
+#images:not([hidden]) {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#images.loading {
+  opacity: 0.2;
+}
+figure {
+  margin: 0;
+}
+figure.large {
+  grid-row: span 2;
+}
+.image {
+  position: relative;
+  background: #000;
+  aspect-ratio: 1;
+}
+.image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.hide-outlines .outline {
+  display: none;
+}
+figcaption {
+  font-size: 12px;
+  color: #555;
+}
+#note {
+  width: 100%;
+  margin-bottom: 8px;
+}
+#label-buttons button {
+  padding: 8px 14px;
+}
+#label-buttons button.active {
+  background: #1c1c1c;
+  color: #fff;
+}
+#agreement {
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+#agreement caption {
+  text-align: left;
+  font-weight: 600;
+}
+#agreement th,
+#agreement td {
+  padding: 2px 12px 2px 0;
+  text-align: right;
+  font-weight: normal;
+}
+#agreement th:first-child {
+  text-align: left;
+}
+.fov-image {
+  position: relative;
+  background: #000;
+}
+.fov-image img,
+.fov-image svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#fov {
+  margin-bottom: 10px;
+}
+#fov.loading {
+  opacity: 0.3;
+}
+#fov-boxes rect {
+  fill: transparent;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+}
+#fov-boxes rect:hover {
+  stroke-width: 4;
+}
+#fov-boxes rect.current {
+  stroke: #ffeb00;
+  stroke-width: 3;
+}
+#selection {
+  margin-top: 8px;
+}
+#gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+#gallery figure {
+  cursor: pointer;
+}
+#gallery figure.current .image {
+  outline: 3px solid #ffeb00;
+}
+#gallery figcaption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 900px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+  #plot {
+    height: 480px;
+  }
+}

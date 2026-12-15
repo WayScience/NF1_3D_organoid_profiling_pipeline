@@ -42,7 +42,7 @@ uv sync
 source .venv/bin/activate
 # Use RELATIVE path - simple and reliable
 uv pip install -e ./utils
-uv pip install cosmicqc
+uv pip install cosmicqc umap-learn
 
 if [ "$system" = "alpine" ] || [ "$system" = "anvil" ]; then
     cp -r .venv "$ENV_PATH"
